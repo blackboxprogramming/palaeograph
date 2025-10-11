@@ -17,11 +17,11 @@ export class SceneManager {
     document.body.appendChild(this.renderer.domElement);
 
     this.frustumSize = SPREAD;
-    this.defaultPerspectivePosition = new THREE.Vector3(25, 25, 35);
-    this.defaultOrthoPosition = new THREE.Vector3(35, 35, 35);
+    this.sceneCenter = new THREE.Vector3(0, 0, 0);
+    this.sceneRadius = SPREAD / 2;
 
     this.perspectiveCamera = new THREE.PerspectiveCamera(60, 1, 0.1, 200);
-    this.perspectiveCamera.position.copy(this.defaultPerspectivePosition);
+    this.perspectiveCamera.position.set(25, 25, 35);
     this.perspectiveCamera.lookAt(0, 0, 0);
 
     this.orthographicCamera = this.createOrthographicCamera();
@@ -68,7 +68,6 @@ export class SceneManager {
     this.handleResize = this.handleResize.bind(this);
     window.addEventListener("resize", this.handleResize);
     this.handleResize();
-    this.updateGridLabels();
     this.applyView(this.cameraView);
     requestAnimationFrame(this.animate);
   }
@@ -86,7 +85,7 @@ export class SceneManager {
     const halfHeight = this.frustumSize / 2;
     const halfWidth = halfHeight * aspect;
     const camera = new THREE.OrthographicCamera(-halfWidth, halfWidth, halfHeight, -halfHeight, 0.1, 400);
-    camera.position.copy(this.defaultOrthoPosition);
+    camera.position.set(35, 35, 35);
     camera.up.set(0, 1, 0);
     camera.lookAt(0, 0, 0);
     return camera;
@@ -98,7 +97,7 @@ export class SceneManager {
     this.activeCamera = nextMode === "orthographic" ? this.orthographicCamera : this.perspectiveCamera;
     this.controls.object = this.activeCamera;
     this.handleResize();
-    this.controls.update();
+    this.applyView(this.cameraView);
   }
 
   setCameraView(view) {
@@ -112,24 +111,31 @@ export class SceneManager {
   }
 
   applyView(view) {
+    const center = this.sceneCenter;
+    const radius = Math.max(this.sceneRadius, 1);
+    const distance = Math.max(radius * 3, 25);
+    const orthoOffset = Math.max(this.frustumSize, radius * 2.5);
+
     if (view === "top") {
-      this.orthographicCamera.position.set(0, this.frustumSize, 0.0001);
+      this.orthographicCamera.position.set(center.x, center.y + orthoOffset, center.z + 0.0001);
       this.orthographicCamera.up.set(0, 0, -1);
       this.controls.enableRotate = false;
     } else if (view === "east") {
-      this.orthographicCamera.position.set(this.frustumSize, 0, 0);
+      this.orthographicCamera.position.set(center.x + orthoOffset, center.y, center.z);
       this.orthographicCamera.up.set(0, 1, 0);
       this.controls.enableRotate = false;
     } else if (view === "north") {
-      this.orthographicCamera.position.set(0, 0, -this.frustumSize);
+      this.orthographicCamera.position.set(center.x, center.y, center.z - orthoOffset);
       this.orthographicCamera.up.set(0, 1, 0);
       this.controls.enableRotate = false;
     } else {
+      const offsetDirection = new THREE.Vector3(1, 0.8, 1).normalize();
+      const offset = offsetDirection.multiplyScalar(distance);
       if (this.cameraMode === "orthographic") {
-        this.orthographicCamera.position.copy(this.defaultOrthoPosition);
+        this.orthographicCamera.position.copy(center).add(offset);
         this.orthographicCamera.up.set(0, 1, 0);
       } else {
-        this.perspectiveCamera.position.copy(this.defaultPerspectivePosition);
+        this.perspectiveCamera.position.copy(center).add(offset);
         this.perspectiveCamera.up.set(0, 1, 0);
       }
       this.controls.enableRotate = true;
@@ -137,8 +143,8 @@ export class SceneManager {
 
     this.activeCamera = this.cameraMode === "orthographic" ? this.orthographicCamera : this.perspectiveCamera;
     this.controls.object = this.activeCamera;
-    this.controls.target.set(0, 0, 0);
-    this.activeCamera.lookAt(0, 0, 0);
+    this.controls.target.copy(center);
+    this.activeCamera.lookAt(center);
     this.controls.update();
   }
 
@@ -178,6 +184,9 @@ export class SceneManager {
         sprite.material.map.dispose();
       }
       sprite.material?.dispose();
+      if (sprite.userData?.texture?.dispose) {
+        sprite.userData.texture.dispose();
+      }
     });
   }
 
@@ -223,30 +232,121 @@ export class SceneManager {
     return sprite;
   }
 
-  updateGridLabels() {
+  updateGridLabels(bounds, rawExtents, options = {}) {
     this.clearGridLabels();
-    const step = SPREAD / GRID_DIVISIONS;
+    if (!bounds || !Number.isFinite(bounds.min.x) || !Number.isFinite(bounds.max.x)) {
+      return;
+    }
+
+    const divisions = GRID_DIVISIONS;
+    const spanX = bounds.max.x - bounds.min.x;
+    const spanZ = bounds.max.z - bounds.min.z;
+    const stepX = divisions > 0 ? spanX / divisions : spanX;
+    const stepZ = divisions > 0 ? spanZ / divisions : spanZ;
     const baseY = this.grid.position.y + 0.05;
 
-    const formatValue = (value) => {
-      if (Math.abs(value) < 1e-3) return "0";
-      const sign = value > 0 ? "+" : "";
-      return `${sign}${value.toFixed(0)}`;
+    const offsetZ = Math.max(GRID_LABEL_OFFSET, Math.abs(spanZ) * 0.05);
+    const offsetX = Math.max(GRID_LABEL_OFFSET, Math.abs(spanX) * 0.05);
+
+    const eastLabelStep = (rawExtents?.east?.max ?? 0) - (rawExtents?.east?.min ?? 0);
+    const northLabelStep = (rawExtents?.north?.max ?? 0) - (rawExtents?.north?.min ?? 0);
+
+    const formatValue = (value, range) => {
+      if (!Number.isFinite(value)) return "0";
+      const magnitude = !Number.isFinite(range) || range === 0
+        ? Math.abs(value)
+        : Math.abs(range) / Math.max(divisions, 1);
+      if (magnitude >= 1000) return value.toFixed(0);
+      if (magnitude >= 100) return value.toFixed(1);
+      if (magnitude >= 1) return value.toFixed(2);
+      if (magnitude >= 0.1) return value.toFixed(3);
+      if (magnitude >= 0.01) return value.toFixed(4);
+      return value.toFixed(5);
+    };
+    const formatSigned = (value, range) => {
+      const formatted = formatValue(value, range);
+      return value >= 0 ? `+${formatted}` : formatted;
     };
 
-    for (let i = 0; i <= GRID_DIVISIONS; i += 1) {
-      const eastValue = -SPREAD / 2 + i * step;
-      const eastSprite = this.createTextSprite(`E ${formatValue(eastValue)}`);
-      eastSprite.position.set(eastValue, baseY, SPREAD / 2 + GRID_LABEL_OFFSET);
+    const toRawEast = (worldX) => (options.flipEast ? -worldX : worldX);
+    const toRawNorth = (worldZ) => {
+      const northWorld = -worldZ;
+      return options.flipNorth ? -northWorld : northWorld;
+    };
+
+    const labelScale = Math.max(Math.max(Math.abs(spanX), Math.abs(spanZ)) / SPREAD, 0.8);
+
+    const labelZ = bounds.max.z + offsetZ;
+    for (let i = 0; i <= divisions; i += 1) {
+      const worldX = divisions === 0 ? bounds.min.x : bounds.min.x + stepX * i;
+      const rawEast = toRawEast(worldX);
+      const eastSprite = this.createTextSprite(`E ${formatSigned(rawEast, eastLabelStep)}`);
+      eastSprite.scale.multiplyScalar(labelScale);
+      eastSprite.position.set(worldX, baseY, labelZ);
       this.gridLabels.add(eastSprite);
     }
 
-    for (let i = 0; i <= GRID_DIVISIONS; i += 1) {
-      const northValue = -SPREAD / 2 + i * step;
-      const northSprite = this.createTextSprite(`N ${formatValue(northValue)}`);
-      northSprite.position.set(-SPREAD / 2 - GRID_LABEL_OFFSET, baseY, -northValue);
+    const labelX = bounds.min.x - offsetX;
+    for (let i = 0; i <= divisions; i += 1) {
+      const worldZ = divisions === 0 ? bounds.min.z : bounds.min.z + stepZ * i;
+      const rawNorth = toRawNorth(worldZ);
+      const northSprite = this.createTextSprite(`N ${formatSigned(rawNorth, northLabelStep)}`);
+      northSprite.scale.multiplyScalar(labelScale);
+      northSprite.position.set(labelX, baseY, worldZ);
       this.gridLabels.add(northSprite);
     }
+  }
+
+  updateGroundPlane(bounds, rawExtents, options) {
+    if (!bounds || !Number.isFinite(bounds.min.x) || !Number.isFinite(bounds.max.x)) {
+      return;
+    }
+
+    const size = new THREE.Vector3();
+    bounds.getSize(size);
+    const center = new THREE.Vector3();
+    bounds.getCenter(center);
+
+    const spanX = size.x === 0 ? SPREAD : size.x;
+    const spanZ = size.z === 0 ? SPREAD : size.z;
+    const scaleX = Math.max(spanX / SPREAD, 0.001);
+    const scaleZ = Math.max(spanZ / SPREAD, 0.001);
+    this.grid.scale.set(scaleX, 1, scaleZ);
+
+    const baseY = Number.isFinite(bounds.min.y) ? bounds.min.y - 0.02 : this.grid.position.y;
+    this.grid.position.set(center.x, baseY, center.z);
+
+    if (this.axesHelper) {
+      const axisScale = Math.max(Math.max(spanX, spanZ) / SPREAD, 0.5);
+      this.axesHelper.position.set(center.x, baseY, center.z);
+      this.axesHelper.scale.setScalar(axisScale);
+    }
+
+    this.updateGridLabels(bounds, rawExtents, options);
+  }
+
+  updateCameraFrame(bounds) {
+    if (!bounds || !Number.isFinite(bounds.min.x) || !Number.isFinite(bounds.max.x)) {
+      return;
+    }
+
+    const size = new THREE.Vector3();
+    bounds.getSize(size);
+    const center = new THREE.Vector3();
+    bounds.getCenter(center);
+
+    const maxSpan = Math.max(size.x, size.y, size.z, 1);
+    this.sceneCenter.copy(center);
+    this.sceneRadius = Math.max(maxSpan * 0.5, 1);
+    this.frustumSize = Math.max(SPREAD, this.sceneRadius * 4);
+
+    this.perspectiveCamera.near = Math.max(0.1, this.sceneRadius * 0.01);
+    this.perspectiveCamera.far = Math.max(2000, this.sceneRadius * 20);
+    this.orthographicCamera.near = 0.1;
+    this.orthographicCamera.far = Math.max(4000, this.sceneRadius * 20);
+
+    this.handleResize();
+    this.applyView(this.cameraView);
   }
 
   getMaterial(color) {
@@ -260,23 +360,6 @@ export class SceneManager {
       this.materials.set(key, material);
     }
     return this.materials.get(key);
-  }
-
-  buildScale(values) {
-    const filtered = values.filter((value) => typeof value === "number" && Number.isFinite(value));
-    if (!filtered.length) {
-      return () => 0;
-    }
-    const min = Math.min(...filtered);
-    const max = Math.max(...filtered);
-    if (min === max) {
-      return () => 0;
-    }
-    const halfSpread = SPREAD / 2;
-    return (value) => {
-      if (typeof value !== "number" || !Number.isFinite(value)) return 0;
-      return ((value - min) / (max - min)) * SPREAD - halfSpread;
-    };
   }
 
   updatePoints(dataset, mapping) {
@@ -312,25 +395,23 @@ export class SceneManager {
       return visibleLayers.has(normalized);
     });
 
-    const parsedRows = [];
+    const worldBounds = new THREE.Box3();
+    const worldPoint = new THREE.Vector3();
+    const rawExtents = {
+      east: { min: Infinity, max: -Infinity },
+      north: { min: Infinity, max: -Infinity },
+      elevation: { min: Infinity, max: -Infinity }
+    };
+
+    let placedCount = 0;
+
     for (const row of rows) {
-      const x = coerceNumber(row[xColumn]);
-      const y = coerceNumber(row[yColumn]);
-      const z = coerceNumber(row[zColumn]);
-      if (x === null || y === null || z === null) continue;
-      parsedRows.push({ row, x, y, z });
-    }
+      const eastRaw = coerceNumber(row[xColumn]);
+      const northRaw = coerceNumber(row[yColumn]);
+      const elevationRaw = coerceNumber(row[zColumn]);
+      if (eastRaw === null || northRaw === null || elevationRaw === null) continue;
 
-    if (!parsedRows.length) {
-      return;
-    }
-
-    const eastScale = this.buildScale(parsedRows.map((entry) => entry.x));
-    const northScale = this.buildScale(parsedRows.map((entry) => entry.y));
-    const elevationScale = this.buildScale(parsedRows.map((entry) => entry.z));
-
-    for (const entry of parsedRows) {
-      const categoryValue = categoryColumn ? String(entry.row[categoryColumn] ?? "").trim() : "";
+      const categoryValue = categoryColumn ? String(row[categoryColumn] ?? "").trim() : "";
       if (categoryColumn && visibleCategories !== null && !visibleCategories.has(categoryValue)) {
         continue;
       }
@@ -342,21 +423,36 @@ export class SceneManager {
           geometry: "sphere"
         };
 
-      let east = eastScale(entry.x);
-      let north = northScale(entry.y);
-      let elevation = elevationScale(entry.z);
-
-      if (flipEast) east = -east;
-      if (flipNorth) north = -north;
-      if (flipElevation) elevation = -elevation;
+      let eastWorld = flipEast ? -eastRaw : eastRaw;
+      let northWorld = flipNorth ? -northRaw : northRaw;
+      let elevationWorld = flipElevation ? -elevationRaw : elevationRaw;
 
       const geometry = this.geometries[style.geometry] || this.geometries.sphere;
       const material = this.getMaterial(style.color || DEFAULT_COLOR);
       const mesh = new THREE.Mesh(geometry, material);
-      mesh.position.set(east, elevation, -north);
+      mesh.position.set(eastWorld, elevationWorld, -northWorld);
       mesh.rotation.set(Math.random() * Math.PI, Math.random() * Math.PI, Math.random() * Math.PI);
       mesh.scale.setScalar(0.9);
       this.pointGroup.add(mesh);
+
+      worldPoint.set(eastWorld, elevationWorld, -northWorld);
+      worldBounds.expandByPoint(worldPoint);
+
+      rawExtents.east.min = Math.min(rawExtents.east.min, eastRaw);
+      rawExtents.east.max = Math.max(rawExtents.east.max, eastRaw);
+      rawExtents.north.min = Math.min(rawExtents.north.min, northRaw);
+      rawExtents.north.max = Math.max(rawExtents.north.max, northRaw);
+      rawExtents.elevation.min = Math.min(rawExtents.elevation.min, elevationRaw);
+      rawExtents.elevation.max = Math.max(rawExtents.elevation.max, elevationRaw);
+
+      placedCount += 1;
     }
+
+    if (placedCount === 0) {
+      return;
+    }
+
+    this.updateGroundPlane(worldBounds, rawExtents, { flipEast, flipNorth });
+    this.updateCameraFrame(worldBounds);
   }
 }
