@@ -1,4 +1,4 @@
-import { parseCSV, inferBestNumericColumns } from "./csvLoader.js";
+import { parseCSV, inferBestNumericColumns, coerceNumber } from "./csvLoader.js";
 import { SceneManager } from "./sceneManager.js";
 
 const shapeOptions = [
@@ -33,6 +33,11 @@ const dom = {
   pointScaleMax: document.getElementById("point-scale-max"),
   labelScaleMin: document.getElementById("label-scale-min"),
   labelScaleMax: document.getElementById("label-scale-max"),
+  backgroundColor: document.getElementById("background-color"),
+  gridColor: document.getElementById("grid-color"),
+  gridSpacing: document.getElementById("grid-spacing"),
+  exportVisiblePly: document.getElementById("export-ply-visible"),
+  exportAllPly: document.getElementById("export-ply-all"),
   cameraModeButtons: Array.from(document.querySelectorAll("[data-camera-mode]")),
   cameraViewButtons: Array.from(document.querySelectorAll("[data-camera-view]"))
 };
@@ -123,6 +128,9 @@ const state = {
     flipNorth: false,
     flipElevation: false,
     colorMode: "category",
+    backgroundColor: "#05080f",
+    gridColor: "#b4ccff",
+    gridSpacing: 1,
     pointScale: 1,
     pointScaleMin: 0,
     pointScaleMax: 3,
@@ -179,6 +187,12 @@ function resetUI() {
   if (dom.colorMode) dom.colorMode.value = state.mapping.colorMode;
   syncPointScaleControls();
   syncLabelScaleControls();
+  if (dom.backgroundColor) dom.backgroundColor.value = state.mapping.backgroundColor;
+  if (dom.gridColor) dom.gridColor.value = state.mapping.gridColor;
+  if (dom.gridSpacing) dom.gridSpacing.value = String(state.mapping.gridSpacing);
+  scene.setBackgroundColor(state.mapping.backgroundColor);
+  scene.setGridColor(state.mapping.gridColor);
+  scene.setGridSpacing(state.mapping.gridSpacing);
   if (dom.categoryAll) {
     dom.categoryAll.disabled = state.mapping.colorMode !== "category";
     if (dom.categoryAll.disabled) {
@@ -695,6 +709,161 @@ function renderScene() {
   });
 }
 
+function ensureStyleEntry(map, key) {
+  if (!key) {
+    if (!map.__default__) {
+      map.__default__ = {
+        geometry: shapeOptions[0].value,
+        color: colorPalette[0]
+      };
+    }
+    return map.__default__;
+  }
+  if (!map[key]) {
+    const existing = Object.keys(map).filter((k) => k !== "__default__");
+    const index = existing.length;
+    map[key] = {
+      geometry: shapeOptions[index % shapeOptions.length].value,
+      color: colorPalette[index % colorPalette.length]
+    };
+  }
+  return map[key];
+}
+
+function hexToRgb(hex) {
+  if (!hex) return { r: 255, g: 255, b: 255 };
+  let value = hex.trim();
+  if (value.startsWith("#")) value = value.slice(1);
+  if (value.length === 3) {
+    value = value.split("").map((c) => c + c).join("");
+  }
+  const int = parseInt(value, 16);
+  if (Number.isNaN(int)) return { r: 255, g: 255, b: 255 };
+  return {
+    r: (int >> 16) & 255,
+    g: (int >> 8) & 255,
+    b: int & 255
+  };
+}
+
+function formatFloat(value) {
+  if (!Number.isFinite(value)) return "0";
+  return Number(value).toFixed(6).replace(/\.0+$/, "").replace(/\.([0-9]*?)0+$/, ".$1");
+}
+
+function resolveRowStyle(row, index) {
+  const { mapping } = state;
+  const { colorMode, categoryColumn, layerColumn } = mapping;
+
+  if (colorMode === "layer" && layerColumn) {
+    const key = String(row[layerColumn] ?? "").trim();
+    return ensureStyleEntry(mapping.layerStyles, key).color;
+  }
+
+  const categoryValue = categoryColumn ? String(row[categoryColumn] ?? "").trim() : "";
+  return ensureStyleEntry(mapping.categoryStyles, categoryValue).color;
+}
+
+function collectPointsForExport({ visibleOnly }) {
+  const dataset = state.dataset;
+  if (!dataset) return [];
+
+  const { mapping } = state;
+  const {
+    xColumn,
+    yColumn,
+    zColumn,
+    categoryColumn,
+    layerColumn,
+    visibleCategories,
+    visibleLayers,
+    colorMode
+  } = mapping;
+
+  if (!xColumn || !yColumn || !zColumn) return [];
+
+  const rows = dataset.rows;
+  const results = [];
+  const visibleLayerSet = visibleLayers && visibleOnly ? new Set(visibleLayers) : null;
+  const visibleCategorySet = visibleCategories && visibleOnly ? new Set(visibleCategories) : null;
+
+  rows.forEach((row, index) => {
+    const east = coerceNumber(row[xColumn]);
+    const north = coerceNumber(row[yColumn]);
+    const elevation = coerceNumber(row[zColumn]);
+    if (east === null || north === null || elevation === null) {
+      return;
+    }
+
+    if (visibleOnly) {
+      if (layerColumn && visibleLayerSet && !visibleLayerSet.has(String(row[layerColumn] ?? "").trim())) {
+        return;
+      }
+      if (colorMode === "category" && visibleCategorySet) {
+        const categoryValue = categoryColumn ? String(row[categoryColumn] ?? "").trim() : "";
+        if (!visibleCategorySet.has(categoryValue)) {
+          return;
+        }
+      }
+    }
+
+    const hexColor = resolveRowStyle(row, index) || "#ffffff";
+    const { r, g, b } = hexToRgb(hexColor);
+
+    results.push({
+      x: east,
+      y: north,
+      z: elevation,
+      r,
+      g,
+      b
+    });
+  });
+
+  return results;
+}
+
+function exportPly({ visibleOnly }) {
+  const points = collectPointsForExport({ visibleOnly });
+  if (!points.length) {
+    alert("No points available to export.");
+    return;
+  }
+
+  const header = [
+    "ply",
+    "format ascii 1.0",
+    `element vertex ${points.length}`,
+    "property float x",
+    "property float y",
+    "property float z",
+    "property uchar red",
+    "property uchar green",
+    "property uchar blue",
+    "end_header"
+  ].join("\n");
+
+  const body = points
+    .map((point) =>
+      [formatFloat(point.x), formatFloat(point.y), formatFloat(point.z), point.r, point.g, point.b].join(" ")
+    )
+    .join("\n");
+
+  const blob = new Blob([`${header}\n${body}\n`], { type: "model/x-ply" });
+  const url = URL.createObjectURL(blob);
+  const suffix = visibleOnly ? "visible" : "all";
+  const timestamp = new Date().toISOString().replace(/[:.]/g, "-");
+  const filename = `lithograph-${suffix}-${timestamp}.ply`;
+
+  const link = document.createElement("a");
+  link.href = url;
+  link.download = filename;
+  document.body.appendChild(link);
+  link.click();
+  document.body.removeChild(link);
+  setTimeout(() => URL.revokeObjectURL(url), 0);
+}
+
 function updateCameraButtons() {
   dom.cameraModeButtons.forEach((button) => {
     button.classList.toggle("active", button.dataset.cameraMode === state.cameraMode);
@@ -871,6 +1040,47 @@ if (dom.colorMode) {
     }
     renderStyleConfig();
     renderScene();
+  });
+}
+
+if (dom.backgroundColor) {
+  dom.backgroundColor.addEventListener("input", () => {
+    const value = dom.backgroundColor.value;
+    state.mapping.backgroundColor = value;
+    scene.setBackgroundColor(value);
+  });
+}
+
+if (dom.gridColor) {
+  dom.gridColor.addEventListener("input", () => {
+    const value = dom.gridColor.value;
+    state.mapping.gridColor = value;
+    scene.setGridColor(value);
+  });
+}
+
+if (dom.gridSpacing) {
+  dom.gridSpacing.addEventListener("change", () => {
+    const value = parseFloat(dom.gridSpacing.value);
+    if (!Number.isFinite(value) || value <= 0) {
+      dom.gridSpacing.value = String(state.mapping.gridSpacing);
+      return;
+    }
+    state.mapping.gridSpacing = value;
+    scene.setGridSpacing(value);
+    renderScene();
+  });
+}
+
+if (dom.exportVisiblePly) {
+  dom.exportVisiblePly.addEventListener("click", () => {
+    exportPly({ visibleOnly: true });
+  });
+}
+
+if (dom.exportAllPly) {
+  dom.exportAllPly.addEventListener("click", () => {
+    exportPly({ visibleOnly: false });
   });
 }
 

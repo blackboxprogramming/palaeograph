@@ -25,6 +25,13 @@ export class SceneManager {
     this.lastFlipOptions = { flipEast: false, flipNorth: false };
     this.cameraInitialized = false;
 
+    this.backgroundColor = new THREE.Color(0x05080f);
+    this.scene.background = this.backgroundColor.clone();
+    this.gridSpacing = 1;
+    this.gridColor = new THREE.Color(0xb4ccff);
+    this.gridMajorColor = this.gridColor.clone().lerp(new THREE.Color(0xffffff), 0.35);
+    this.appliedGridStep = this.gridSpacing;
+
     this.perspectiveCamera = new THREE.PerspectiveCamera(60, 1, 0.1, 200);
     this.perspectiveCamera.position.set(25, 25, 35);
     this.perspectiveCamera.lookAt(0, 0, 0);
@@ -38,6 +45,11 @@ export class SceneManager {
     this.controls = new OrbitControls(this.activeCamera, this.renderer.domElement);
     this.controls.enableDamping = true;
     this.controls.target.set(0, 0, 0);
+    this.controls.addEventListener("start", () => {
+      if (this.cameraView !== "free") {
+        this.setCameraView("free");
+      }
+    });
 
     this.savedPerspectiveState = {
       position: this.perspectiveCamera.position.clone(),
@@ -137,11 +149,22 @@ export class SceneManager {
       if (this.cameraView === "free") {
         return;
       }
+      const currentPosition = this.activeCamera.position.clone();
+      const currentTarget = this.controls.target.clone();
       this.cameraView = "free";
       this.controls.enableRotate = true;
-      this.saveCurrentCameraState();
-      this.controls.object = this.activeCamera;
+      if (this.cameraMode === "orthographic") {
+        this.cameraMode = "perspective";
+        this.activeCamera = this.perspectiveCamera;
+        this.controls.object = this.activeCamera;
+        this.perspectiveCamera.position.copy(currentPosition);
+        this.controls.target.copy(currentTarget);
+        this.perspectiveCamera.up.set(0, 1, 0);
+        this.perspectiveCamera.lookAt(currentTarget);
+        this.handleResize();
+      }
       this.controls.update();
+      this.saveCurrentCameraState();
       return;
     }
 
@@ -277,60 +300,111 @@ export class SceneManager {
     this.cameraInitialized = false;
   }
 
+  setBackgroundColor(hex) {
+    try {
+      this.backgroundColor = new THREE.Color(hex);
+      this.scene.background = this.backgroundColor.clone();
+    } catch (error) {
+      // ignore invalid colors
+    }
+  }
+
+  setGridColor(hex) {
+    try {
+      this.gridColor = new THREE.Color(hex);
+      this.gridMajorColor = this.gridColor.clone().lerp(new THREE.Color(0xffffff), 0.35);
+      if (this.lastBounds && this.lastRawExtents) {
+        this.updateGroundPlane(this.lastBounds, this.lastRawExtents, this.lastFlipOptions, this.labelScaleFactor);
+      }
+    } catch (error) {
+      // ignore invalid colors
+    }
+  }
+
+  setGridSpacing(value) {
+    const numeric = Number(value);
+    if (!Number.isFinite(numeric) || numeric <= 0) {
+      return;
+    }
+    if (Math.abs(numeric - this.gridSpacing) < 1e-6) {
+      return;
+    }
+    this.gridSpacing = numeric;
+    if (this.lastBounds && this.lastRawExtents) {
+      this.updateGroundPlane(this.lastBounds, this.lastRawExtents, this.lastFlipOptions, this.labelScaleFactor);
+    }
+  }
+
   rebuildGridLines(minX, maxX, minZ, maxZ, baseY) {
     this.disposeGridLines();
     this.gridMajorLines = null;
 
-    const lineOpacity = 0.6;
-    const majorOpacity = 0.85;
+    const baseSpacing = Math.max(this.gridSpacing, 0.0001);
+    const rangeX = Math.max(maxX - minX, baseSpacing);
+    const rangeZ = Math.max(maxZ - minZ, baseSpacing);
 
-    let step = 1;
     const maxLines = 2000;
-    while ((maxX - minX + 1) / step + (maxZ - minZ + 1) / step > maxLines) {
-      step *= 2;
+    let stepMultiplier = 1;
+    while ((rangeX / (baseSpacing * stepMultiplier) + rangeZ / (baseSpacing * stepMultiplier)) > maxLines) {
+      stepMultiplier *= 2;
     }
-    const majorStep = Math.max(5, step * 5);
+    const step = baseSpacing * stepMultiplier;
+    this.appliedGridStep = step;
+    const majorStep = step * 5;
+    const epsilon = 1e-6;
+
+    const startX = Math.floor(minX / step) * step;
+    const endX = Math.ceil(maxX / step) * step;
+    const startZ = Math.floor(minZ / step) * step;
+    const endZ = Math.ceil(maxZ / step) * step;
 
     const positions = [];
-    for (let x = minX; x <= maxX; x += step) {
-      positions.push(x, baseY, minZ, x, baseY, maxZ);
+    const xCount = Math.max(0, Math.ceil((endX - startX) / step));
+    const zCount = Math.max(0, Math.ceil((endZ - startZ) / step));
+
+    for (let i = 0; i <= xCount; i += 1) {
+      const x = startX + i * step;
+      positions.push(x, baseY, startZ, x, baseY, endZ);
     }
-    for (let z = minZ; z <= maxZ; z += step) {
-      positions.push(minX, baseY, z, maxX, baseY, z);
+    for (let i = 0; i <= zCount; i += 1) {
+      const z = startZ + i * step;
+      positions.push(startX, baseY, z, endX, baseY, z);
     }
 
-    const positionAttr = new THREE.Float32BufferAttribute(positions, 3);
     const geometry = new THREE.BufferGeometry();
-    geometry.setAttribute("position", positionAttr);
+    geometry.setAttribute("position", new THREE.Float32BufferAttribute(positions, 3));
 
-    const color = new THREE.Color(0xb4ccff);
+    const color = this.gridColor.clone();
     const material = new THREE.LineBasicMaterial({
       color,
       transparent: true,
-      opacity: lineOpacity
+      opacity: 0.6
     });
 
     this.gridLines = new THREE.LineSegments(geometry, material);
     this.gridGroup.add(this.gridLines);
 
-    // add highlighted major grid lines every 5 meters
     const majorPositions = [];
-    const isMajor = (value) => Math.abs(value / majorStep - Math.round(value / majorStep)) < 1e-6;
-    for (let x = minX; x <= maxX; x += step) {
+    const isMajor = (value) => Math.abs((value / majorStep) - Math.round(value / majorStep)) < epsilon;
+
+    for (let i = 0; i <= xCount; i += 1) {
+      const x = startX + i * step;
       if (!isMajor(x)) continue;
-      majorPositions.push(x, baseY, minZ, x, baseY, maxZ);
+      majorPositions.push(x, baseY, startZ, x, baseY, endZ);
     }
-    for (let z = minZ; z <= maxZ; z += step) {
+    for (let i = 0; i <= zCount; i += 1) {
+      const z = startZ + i * step;
       if (!isMajor(z)) continue;
-      majorPositions.push(minX, baseY, z, maxX, baseY, z);
+      majorPositions.push(startX, baseY, z, endX, baseY, z);
     }
+
     if (majorPositions.length > 0) {
       const majorGeometry = new THREE.BufferGeometry();
       majorGeometry.setAttribute("position", new THREE.Float32BufferAttribute(majorPositions, 3));
       const majorMaterial = new THREE.LineBasicMaterial({
-        color: new THREE.Color(0xe7f1ff),
+        color: this.gridMajorColor.clone(),
         transparent: true,
-        opacity: majorOpacity
+        opacity: 0.85
       });
       this.gridMajorLines = new THREE.LineSegments(majorGeometry, majorMaterial);
       this.gridGroup.add(this.gridMajorLines);
@@ -400,27 +474,29 @@ export class SceneManager {
     const northMin = rawExtents?.north?.min ?? -bounds.max.z;
     const northMax = rawExtents?.north?.max ?? -bounds.min.z;
 
-    const chooseStep = (range) => {
-      if (!Number.isFinite(range) || range <= 0) return 1;
-      if (range > 500) return 50;
-      if (range > 200) return 20;
-      if (range > 100) return 10;
-      if (range > 40) return 5;
-      if (range > 20) return 2;
-      return 1;
+    const spacing = Math.max(this.appliedGridStep || this.gridSpacing, 0.0001);
+    const maxLabels = 200;
+    const computeStep = (range) => {
+      if (!Number.isFinite(range) || range <= 0) return spacing;
+      let step = spacing;
+      while (range / step > maxLabels) {
+        step *= 2;
+      }
+      return step;
     };
 
     const formatValue = (value, step) => {
       if (!Number.isFinite(value)) return "0";
-      const absStep = Math.max(Math.abs(step), 1);
-      if (absStep >= 100) return Math.round(value).toString();
+      const absStep = Math.max(Math.abs(step), spacing);
+      if (absStep >= 500) return Math.round(value).toString();
+      if (absStep >= 100) return value.toFixed(0);
       if (absStep >= 10) return value.toFixed(1);
       if (absStep >= 1) return value.toFixed(2);
       return value.toFixed(3);
     };
 
-    const eastStep = chooseStep(eastMax - eastMin);
-    const northStep = chooseStep(northMax - northMin);
+    const eastStep = computeStep(eastMax - eastMin);
+    const northStep = computeStep(northMax - northMin);
 
     const labelFrontZ = bounds.max.z + labelOffset;
     const labelBackX = bounds.min.x - labelOffset;
@@ -430,8 +506,9 @@ export class SceneManager {
 
     const eastStart = Math.floor(eastMin / eastStep) * eastStep;
     const eastEnd = Math.ceil(eastMax / eastStep) * eastStep;
-    let eastCount = 0;
-    for (let value = eastStart; value <= eastEnd && eastCount < 400; value += eastStep) {
+    const eastSteps = Math.max(0, Math.ceil((eastEnd - eastStart) / eastStep));
+    for (let i = 0; i <= eastSteps; i += 1) {
+      const value = eastStart + i * eastStep;
       if (value < eastMin - 1e-6 || value > eastMax + 1e-6) continue;
       const worldX = toWorldX(value);
       const formatted = formatValue(value, eastStep);
@@ -439,13 +516,13 @@ export class SceneManager {
       sprite.scale.multiplyScalar(labelScale);
       sprite.position.set(worldX, baseY, labelFrontZ);
       this.gridLabels.add(sprite);
-      eastCount += 1;
     }
 
     const northStart = Math.floor(northMin / northStep) * northStep;
     const northEnd = Math.ceil(northMax / northStep) * northStep;
-    let northCount = 0;
-    for (let value = northStart; value <= northEnd && northCount < 400; value += northStep) {
+    const northSteps = Math.max(0, Math.ceil((northEnd - northStart) / northStep));
+    for (let i = 0; i <= northSteps; i += 1) {
+      const value = northStart + i * northStep;
       if (value < northMin - 1e-6 || value > northMax + 1e-6) continue;
       const worldZ = toWorldZ(value);
       const formatted = formatValue(value, northStep);
@@ -453,7 +530,6 @@ export class SceneManager {
       sprite.scale.multiplyScalar(labelScale);
       sprite.position.set(labelBackX, baseY, worldZ);
       this.gridLabels.add(sprite);
-      northCount += 1;
     }
   }
 
@@ -479,10 +555,11 @@ export class SceneManager {
       this.axesHelper.scale.setScalar(axisScale);
     }
 
-    let minX = Math.floor(bounds.min.x);
-    let maxX = Math.ceil(bounds.max.x);
-    let minZ = Math.floor(bounds.min.z);
-    let maxZ = Math.ceil(bounds.max.z);
+    const spacing = Math.max(this.gridSpacing, 0.0001);
+    let minX = Math.floor(bounds.min.x / spacing) * spacing;
+    let maxX = Math.ceil(bounds.max.x / spacing) * spacing;
+    let minZ = Math.floor(bounds.min.z / spacing) * spacing;
+    let maxZ = Math.ceil(bounds.max.z / spacing) * spacing;
 
     if (maxX - minX < 1) {
       minX -= 1;
