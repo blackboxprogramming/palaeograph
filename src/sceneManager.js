@@ -232,7 +232,7 @@ export class SceneManager {
     });
 
     const sprite = new THREE.Sprite(material);
-    sprite.scale.set(6, 3, 1);
+    sprite.scale.set(4, 2, 1);
     sprite.userData.texture = texture;
     sprite.renderOrder = 2;
     return sprite;
@@ -241,6 +241,9 @@ export class SceneManager {
   updateGridLabels(bounds, rawExtents, options = {}, labelScaleFactor = 1) {
     this.clearGridLabels();
     if (!bounds || !Number.isFinite(bounds.min.x) || !Number.isFinite(bounds.max.x)) {
+      return;
+    }
+    if (labelScaleFactor === 0) {
       return;
     }
 
@@ -281,8 +284,8 @@ export class SceneManager {
     };
 
     const labelScale =
-      Math.max(Math.max(Math.abs(spanX), Math.abs(spanZ)) / SPREAD, 0.8) *
-      Math.max(0.1, labelScaleFactor);
+      Math.max(Math.max(Math.abs(spanX), Math.abs(spanZ)) / SPREAD, 0.1) *
+      Math.max(0, labelScaleFactor);
 
     const labelZ = bounds.max.z + offsetZ;
     for (let i = 0; i <= divisions; i += 1) {
@@ -414,8 +417,8 @@ export class SceneManager {
     };
 
     let placedCount = 0;
-    this.pointScaleFactor = Math.max(0.01, pointScale);
-    this.labelScaleFactor = Math.max(0.1, labelScale);
+    this.pointScaleFactor = Math.max(0, pointScale);
+    this.labelScaleFactor = Math.max(0, labelScale);
     this.lastFlipOptions = { flipEast, flipNorth };
 
     for (const row of rows) {
@@ -478,7 +481,7 @@ export class SceneManager {
   }
 
   setPointScaleFactor(factor) {
-    this.pointScaleFactor = Math.max(0.01, factor);
+    this.pointScaleFactor = Math.max(0, factor);
     this.pointGroup.children.forEach((mesh) => {
       const baseScale = mesh.userData?.baseScale ?? this.pointBaseScale;
       mesh.scale.setScalar(baseScale * this.pointScaleFactor);
@@ -486,7 +489,7 @@ export class SceneManager {
   }
 
   setLabelScaleFactor(factor) {
-    this.labelScaleFactor = Math.max(0.1, factor);
+    this.labelScaleFactor = Math.max(0, factor);
     if (this.lastBounds && this.lastRawExtents) {
       this.updateGridLabels(this.lastBounds, this.lastRawExtents, this.lastFlipOptions, this.labelScaleFactor);
     }

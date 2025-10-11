@@ -86,6 +86,8 @@ function resetUI() {
     dom.layerAll.indeterminate = false;
     dom.layerAll.disabled = true;
   }
+  state.mapping.pointScale = 1;
+  state.mapping.labelScale = 1;
   if (dom.pointScale) {
     dom.pointScale.value = String(state.mapping.pointScale);
   }
@@ -122,13 +124,47 @@ function populateSelect(selectEl, options, placeholder = "Select column") {
 }
 
 function autoAssignAxes() {
-  const inferred = inferBestNumericColumns(state.columnStats);
-  state.mapping.xColumn = inferred[0] || "";
-  state.mapping.yColumn = inferred[1] || "";
-  state.mapping.zColumn = inferred[2] || "";
-  dom.xSelect.value = state.mapping.xColumn;
-  dom.ySelect.value = state.mapping.yColumn;
-  dom.zSelect.value = state.mapping.zColumn;
+  const headers = state.dataset?.headers ?? [];
+  const normalized = new Map();
+  headers.forEach((header) => {
+    const key = header.trim().toLowerCase();
+    if (!normalized.has(key)) {
+      normalized.set(key, header);
+    }
+  });
+
+  const inferred = inferBestNumericColumns(state.columnStats).filter(Boolean);
+  const available = [...inferred];
+  const takeNext = () => (available.length ? available.shift() : "");
+  const removeFromAvailable = (column) => {
+    const index = available.indexOf(column);
+    if (index !== -1) {
+      available.splice(index, 1);
+    }
+  };
+
+  const preferred = {
+    x: normalized.get("x") || "",
+    y: normalized.get("y") || "",
+    z: normalized.get("z") || ""
+  };
+
+  removeFromAvailable(preferred.x);
+  removeFromAvailable(preferred.y);
+  removeFromAvailable(preferred.z);
+
+  const pickColumn = (key) => {
+    if (preferred[key]) return preferred[key];
+    return takeNext();
+  };
+
+  state.mapping.xColumn = pickColumn("x");
+  state.mapping.yColumn = pickColumn("y");
+  state.mapping.zColumn = pickColumn("z");
+
+  if (dom.xSelect) dom.xSelect.value = state.mapping.xColumn;
+  if (dom.ySelect) dom.ySelect.value = state.mapping.yColumn;
+  if (dom.zSelect) dom.zSelect.value = state.mapping.zColumn;
 }
 
 function handleFileList(fileList) {
@@ -547,7 +583,7 @@ if (dom.flipElevation) {
 if (dom.pointScale) {
   dom.pointScale.addEventListener("input", () => {
     const value = parseFloat(dom.pointScale.value);
-    state.mapping.pointScale = Number.isFinite(value) ? Math.max(0.01, value) : 1;
+    state.mapping.pointScale = Number.isFinite(value) ? Math.max(0, value) : 1;
     scene.setPointScaleFactor(state.mapping.pointScale);
   });
 }
@@ -555,7 +591,7 @@ if (dom.pointScale) {
 if (dom.labelScale) {
   dom.labelScale.addEventListener("input", () => {
     const value = parseFloat(dom.labelScale.value);
-    state.mapping.labelScale = Number.isFinite(value) ? Math.max(0.1, value) : 1;
+    state.mapping.labelScale = Number.isFinite(value) ? Math.max(0, value) : 1;
     scene.setLabelScaleFactor(state.mapping.labelScale);
   });
 }
