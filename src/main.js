@@ -63,6 +63,9 @@ function syncPointScaleControls() {
   if (dom.pointScale) {
     dom.pointScale.min = String(min);
     dom.pointScale.max = String(Math.max(max, min));
+    const span = Math.max(Math.abs(max - min), 0);
+    const step = span > 0 ? span / 100 : 0.01;
+    dom.pointScale.step = step.toFixed(6);
     state.mapping.pointScale = clamp(
       Number(state.mapping.pointScale),
       min,
@@ -89,6 +92,9 @@ function syncLabelScaleControls() {
   if (dom.labelScale) {
     dom.labelScale.min = String(min);
     dom.labelScale.max = String(Math.max(max, min));
+    const span = Math.max(Math.abs(max - min), 0);
+    const step = span > 0 ? span / 100 : 0.01;
+    dom.labelScale.step = step.toFixed(6);
     state.mapping.labelScale = clamp(
       Number(state.mapping.labelScale),
       min,
@@ -281,6 +287,7 @@ function handleFileList(fileList) {
       state.mapping.labelScaleMax = 2;
       syncPointScaleControls();
       syncLabelScaleControls();
+      scene.requestFrame();
       setStatus(`Loaded ${result.rows.length} rows, ${result.headers.length} columns.`);
       refreshColumnSelects();
       autoAssignAxes();

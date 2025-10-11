@@ -23,6 +23,7 @@ export class SceneManager {
     this.lastBounds = null;
     this.lastRawExtents = null;
     this.lastFlipOptions = { flipEast: false, flipNorth: false };
+    this.cameraInitialized = false;
 
     this.perspectiveCamera = new THREE.PerspectiveCamera(60, 1, 0.1, 200);
     this.perspectiveCamera.position.set(25, 25, 35);
@@ -37,6 +38,16 @@ export class SceneManager {
     this.controls = new OrbitControls(this.activeCamera, this.renderer.domElement);
     this.controls.enableDamping = true;
     this.controls.target.set(0, 0, 0);
+
+    this.savedPerspectiveState = {
+      position: this.perspectiveCamera.position.clone(),
+      target: this.controls.target.clone()
+    };
+    this.savedOrthoState = {
+      position: this.orthographicCamera.position.clone(),
+      target: this.controls.target.clone()
+    };
+    this.shouldFrameNextUpdate = true;
 
     this.scene.add(new THREE.AmbientLight(0xffffff, 0.6));
 
@@ -98,59 +109,86 @@ export class SceneManager {
 
   setCameraMode(mode) {
     const nextMode = mode === "orthographic" ? "orthographic" : "perspective";
+    if (nextMode === this.cameraMode) {
+      return;
+    }
+
+    this.saveCurrentCameraState();
+
     this.cameraMode = nextMode;
     this.activeCamera = nextMode === "orthographic" ? this.orthographicCamera : this.perspectiveCamera;
     this.controls.object = this.activeCamera;
+    this.restoreCameraState(nextMode);
     this.handleResize();
-    this.applyView(this.cameraView);
+
+    if (this.cameraView !== "free") {
+      this.applyView(this.cameraView);
+    } else {
+      this.controls.enableRotate = true;
+      this.controls.update();
+    }
   }
 
   setCameraView(view) {
     const allowedViews = new Set(["free", "top", "east", "north"]);
     const resolvedView = allowedViews.has(view) ? view : "free";
-    if (resolvedView !== "free" && this.cameraMode !== "orthographic") {
-      this.setCameraMode("orthographic");
+
+    if (resolvedView === "free") {
+      if (this.cameraView === "free") {
+        return;
+      }
+      this.cameraView = "free";
+      this.controls.enableRotate = true;
+      this.saveCurrentCameraState();
+      this.controls.object = this.activeCamera;
+      this.controls.update();
+      return;
     }
+
+    if (this.cameraMode !== "orthographic") {
+      this.saveCurrentCameraState();
+      this.cameraMode = "orthographic";
+      this.activeCamera = this.orthographicCamera;
+      this.controls.object = this.activeCamera;
+      this.handleResize();
+    }
+
     this.cameraView = resolvedView;
     this.applyView(resolvedView);
+    this.saveCurrentCameraState();
   }
 
   applyView(view) {
     const center = this.sceneCenter;
     const radius = Math.max(this.sceneRadius, 1);
-    const distance = Math.max(radius * 3, 25);
     const orthoOffset = Math.max(this.frustumSize, radius * 2.5);
+
+    if (view === "free") {
+      this.controls.enableRotate = true;
+      this.activeCamera.lookAt(this.controls.target);
+      this.controls.update();
+      return;
+    }
+
+    this.controls.enableRotate = false;
 
     if (view === "top") {
       this.orthographicCamera.position.set(center.x, center.y + orthoOffset, center.z + 0.0001);
       this.orthographicCamera.up.set(0, 0, -1);
-      this.controls.enableRotate = false;
     } else if (view === "east") {
       this.orthographicCamera.position.set(center.x + orthoOffset, center.y, center.z);
       this.orthographicCamera.up.set(0, 1, 0);
-      this.controls.enableRotate = false;
     } else if (view === "north") {
       this.orthographicCamera.position.set(center.x, center.y, center.z - orthoOffset);
       this.orthographicCamera.up.set(0, 1, 0);
-      this.controls.enableRotate = false;
-    } else {
-      const offsetDirection = new THREE.Vector3(1, 0.8, 1).normalize();
-      const offset = offsetDirection.multiplyScalar(distance);
-      if (this.cameraMode === "orthographic") {
-        this.orthographicCamera.position.copy(center).add(offset);
-        this.orthographicCamera.up.set(0, 1, 0);
-      } else {
-        this.perspectiveCamera.position.copy(center).add(offset);
-        this.perspectiveCamera.up.set(0, 1, 0);
-      }
-      this.controls.enableRotate = true;
     }
 
-    this.activeCamera = this.cameraMode === "orthographic" ? this.orthographicCamera : this.perspectiveCamera;
+    this.activeCamera = this.orthographicCamera;
     this.controls.object = this.activeCamera;
     this.controls.target.copy(center);
     this.activeCamera.lookAt(center);
     this.controls.update();
+    this.saveCurrentCameraState();
   }
 
   handleResize() {
@@ -173,6 +211,9 @@ export class SceneManager {
 
   animate() {
     this.controls.update();
+    if (this.cameraView === "free") {
+      this.saveCurrentCameraState();
+    }
     this.renderer.render(this.scene, this.activeCamera);
     requestAnimationFrame(this.animate);
   }
@@ -208,6 +249,32 @@ export class SceneManager {
       this.gridMajorLines.material?.dispose();
       this.gridMajorLines = null;
     }
+  }
+
+  saveCurrentCameraState() {
+    const target = this.controls.target;
+    if (this.activeCamera === this.perspectiveCamera) {
+      this.savedPerspectiveState.position.copy(this.perspectiveCamera.position);
+      this.savedPerspectiveState.target.copy(target);
+    } else {
+      this.savedOrthoState.position.copy(this.orthographicCamera.position);
+      this.savedOrthoState.target.copy(target);
+    }
+  }
+
+  restoreCameraState(mode) {
+    const isOrtho = mode === "orthographic";
+    const state = isOrtho ? this.savedOrthoState : this.savedPerspectiveState;
+    const camera = isOrtho ? this.orthographicCamera : this.perspectiveCamera;
+    camera.position.copy(state.position);
+    this.controls.target.copy(state.target);
+    camera.lookAt(state.target);
+    this.controls.update();
+  }
+
+  requestFrame() {
+    this.shouldFrameNextUpdate = true;
+    this.cameraInitialized = false;
   }
 
   rebuildGridLines(minX, maxX, minZ, maxZ, baseY) {
@@ -430,7 +497,7 @@ export class SceneManager {
     this.updateGridLabels(bounds, rawExtents, options, labelScaleFactor);
   }
 
-  updateCameraFrame(bounds) {
+  updateCameraFrame(bounds, { force = false } = {}) {
     if (!bounds || !Number.isFinite(bounds.min.x) || !Number.isFinite(bounds.max.x)) {
       return;
     }
@@ -451,7 +518,30 @@ export class SceneManager {
     this.orthographicCamera.far = Math.max(4000, this.sceneRadius * 20);
 
     this.handleResize();
+
+    if (!force) {
+      return;
+    }
+
+    if (this.cameraView === "free") {
+      const distance = Math.max(this.sceneRadius * 3, 25);
+      const offsetDirection = new THREE.Vector3(1, 0.8, 1).normalize();
+      const offset = offsetDirection.multiplyScalar(distance);
+
+      this.cameraMode = "perspective";
+      this.activeCamera = this.perspectiveCamera;
+      this.controls.object = this.activeCamera;
+      this.perspectiveCamera.position.copy(center).add(offset);
+      this.controls.enableRotate = true;
+      this.controls.target.copy(center);
+      this.perspectiveCamera.lookAt(center);
+      this.controls.update();
+      this.saveCurrentCameraState();
+      return;
+    }
+
     this.applyView(this.cameraView);
+    this.saveCurrentCameraState();
   }
 
   getMaterial(color) {
@@ -475,6 +565,8 @@ export class SceneManager {
       this.clearGridLabels();
       this.lastBounds = null;
       this.lastRawExtents = null;
+      this.shouldFrameNextUpdate = true;
+      this.cameraInitialized = false;
       return;
     }
 
@@ -578,6 +670,8 @@ export class SceneManager {
       this.clearGridLabels();
       this.lastBounds = null;
       this.lastRawExtents = null;
+      this.shouldFrameNextUpdate = true;
+      this.cameraInitialized = false;
       return;
     }
 
@@ -588,8 +682,13 @@ export class SceneManager {
       elevation: { ...rawExtents.elevation }
     };
 
+    const shouldFrame = this.shouldFrameNextUpdate || !this.cameraInitialized;
     this.updateGroundPlane(this.lastBounds, this.lastRawExtents, this.lastFlipOptions, this.labelScaleFactor);
-    this.updateCameraFrame(this.lastBounds);
+    this.updateCameraFrame(this.lastBounds, { force: shouldFrame });
+    if (shouldFrame) {
+      this.shouldFrameNextUpdate = false;
+      this.cameraInitialized = true;
+    }
   }
 
   setPointScaleFactor(factor) {
