@@ -548,7 +548,7 @@ if (dom.pointScale) {
   dom.pointScale.addEventListener("input", () => {
     const value = parseFloat(dom.pointScale.value);
     state.mapping.pointScale = Number.isFinite(value) ? Math.max(0.01, value) : 1;
-    renderScene();
+    scene.setPointScaleFactor(state.mapping.pointScale);
   });
 }
 
@@ -556,7 +556,7 @@ if (dom.labelScale) {
   dom.labelScale.addEventListener("input", () => {
     const value = parseFloat(dom.labelScale.value);
     state.mapping.labelScale = Number.isFinite(value) ? Math.max(0.1, value) : 1;
-    renderScene();
+    scene.setLabelScaleFactor(state.mapping.labelScale);
   });
 }
 

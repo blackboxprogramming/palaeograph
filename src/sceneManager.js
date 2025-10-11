@@ -19,6 +19,12 @@ export class SceneManager {
     this.frustumSize = SPREAD;
     this.sceneCenter = new THREE.Vector3(0, 0, 0);
     this.sceneRadius = SPREAD / 2;
+    this.pointBaseScale = 0.9;
+    this.pointScaleFactor = 1;
+    this.labelScaleFactor = 1;
+    this.lastBounds = null;
+    this.lastRawExtents = null;
+    this.lastFlipOptions = { flipEast: false, flipNorth: false };
 
     this.perspectiveCamera = new THREE.PerspectiveCamera(60, 1, 0.1, 200);
     this.perspectiveCamera.position.set(25, 25, 35);
@@ -408,6 +414,9 @@ export class SceneManager {
     };
 
     let placedCount = 0;
+    this.pointScaleFactor = Math.max(0.01, pointScale);
+    this.labelScaleFactor = Math.max(0.1, labelScale);
+    this.lastFlipOptions = { flipEast, flipNorth };
 
     for (const row of rows) {
       const eastRaw = coerceNumber(row[xColumn]);
@@ -436,8 +445,8 @@ export class SceneManager {
       const mesh = new THREE.Mesh(geometry, material);
       mesh.position.set(eastWorld, elevationWorld, -northWorld);
       mesh.rotation.set(Math.random() * Math.PI, Math.random() * Math.PI, Math.random() * Math.PI);
-      const scale = Math.max(0.01, pointScale) * 0.9;
-      mesh.scale.setScalar(scale);
+      mesh.userData.baseScale = this.pointBaseScale;
+      mesh.scale.setScalar(mesh.userData.baseScale * this.pointScaleFactor);
       this.pointGroup.add(mesh);
 
       worldPoint.set(eastWorld, elevationWorld, -northWorld);
@@ -457,7 +466,29 @@ export class SceneManager {
       return;
     }
 
-    this.updateGroundPlane(worldBounds, rawExtents, { flipEast, flipNorth }, labelScale);
-    this.updateCameraFrame(worldBounds);
+    this.lastBounds = worldBounds.clone();
+    this.lastRawExtents = {
+      east: { ...rawExtents.east },
+      north: { ...rawExtents.north },
+      elevation: { ...rawExtents.elevation }
+    };
+
+    this.updateGroundPlane(this.lastBounds, this.lastRawExtents, this.lastFlipOptions, this.labelScaleFactor);
+    this.updateCameraFrame(this.lastBounds);
+  }
+
+  setPointScaleFactor(factor) {
+    this.pointScaleFactor = Math.max(0.01, factor);
+    this.pointGroup.children.forEach((mesh) => {
+      const baseScale = mesh.userData?.baseScale ?? this.pointBaseScale;
+      mesh.scale.setScalar(baseScale * this.pointScaleFactor);
+    });
+  }
+
+  setLabelScaleFactor(factor) {
+    this.labelScaleFactor = Math.max(0.1, factor);
+    if (this.lastBounds && this.lastRawExtents) {
+      this.updateGridLabels(this.lastBounds, this.lastRawExtents, this.lastFlipOptions, this.labelScaleFactor);
+    }
   }
 }
