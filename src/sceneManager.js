@@ -4,8 +4,6 @@ import { coerceNumber } from "./csvLoader.js";
 
 const DEFAULT_COLOR = "#6ea1ff";
 const SPREAD = 60;
-const GRID_DIVISIONS = 12;
-const GRID_LABEL_OFFSET = 3;
 
 export class SceneManager {
   constructor() {
@@ -46,11 +44,11 @@ export class SceneManager {
     keyLight.position.set(20, 30, 10);
     this.scene.add(keyLight);
 
-    this.grid = new THREE.GridHelper(SPREAD, GRID_DIVISIONS, 0x6082ff, 0x224488);
-    this.grid.position.y = -SPREAD / 2;
-    this.grid.material.opacity = 0.25;
-    this.grid.material.transparent = true;
-    this.scene.add(this.grid);
+    this.gridGroup = new THREE.Group();
+    this.scene.add(this.gridGroup);
+    this.gridLines = null;
+    this.gridMajorLines = null;
+    this.gridBaseY = 0;
 
     this.axesHelper = new THREE.AxesHelper(10);
     this.scene.add(this.axesHelper);
@@ -80,6 +78,7 @@ export class SceneManager {
 
   dispose() {
     window.removeEventListener("resize", this.handleResize);
+    this.disposeGridLines();
     this.clearGridLabels();
     this.renderer.dispose();
   }
@@ -196,24 +195,102 @@ export class SceneManager {
     });
   }
 
+  disposeGridLines() {
+    if (this.gridLines) {
+      this.gridGroup.remove(this.gridLines);
+      this.gridLines.geometry?.dispose();
+      this.gridLines.material?.dispose();
+      this.gridLines = null;
+    }
+    if (this.gridMajorLines) {
+      this.gridGroup.remove(this.gridMajorLines);
+      this.gridMajorLines.geometry?.dispose();
+      this.gridMajorLines.material?.dispose();
+      this.gridMajorLines = null;
+    }
+  }
+
+  rebuildGridLines(minX, maxX, minZ, maxZ, baseY) {
+    this.disposeGridLines();
+    this.gridMajorLines = null;
+
+    const lineOpacity = 0.6;
+    const majorOpacity = 0.85;
+
+    let step = 1;
+    const maxLines = 2000;
+    while ((maxX - minX + 1) / step + (maxZ - minZ + 1) / step > maxLines) {
+      step *= 2;
+    }
+    const majorStep = Math.max(5, step * 5);
+
+    const positions = [];
+    for (let x = minX; x <= maxX; x += step) {
+      positions.push(x, baseY, minZ, x, baseY, maxZ);
+    }
+    for (let z = minZ; z <= maxZ; z += step) {
+      positions.push(minX, baseY, z, maxX, baseY, z);
+    }
+
+    const positionAttr = new THREE.Float32BufferAttribute(positions, 3);
+    const geometry = new THREE.BufferGeometry();
+    geometry.setAttribute("position", positionAttr);
+
+    const color = new THREE.Color(0xb4ccff);
+    const material = new THREE.LineBasicMaterial({
+      color,
+      transparent: true,
+      opacity: lineOpacity
+    });
+
+    this.gridLines = new THREE.LineSegments(geometry, material);
+    this.gridGroup.add(this.gridLines);
+
+    // add highlighted major grid lines every 5 meters
+    const majorPositions = [];
+    const isMajor = (value) => Math.abs(value / majorStep - Math.round(value / majorStep)) < 1e-6;
+    for (let x = minX; x <= maxX; x += step) {
+      if (!isMajor(x)) continue;
+      majorPositions.push(x, baseY, minZ, x, baseY, maxZ);
+    }
+    for (let z = minZ; z <= maxZ; z += step) {
+      if (!isMajor(z)) continue;
+      majorPositions.push(minX, baseY, z, maxX, baseY, z);
+    }
+    if (majorPositions.length > 0) {
+      const majorGeometry = new THREE.BufferGeometry();
+      majorGeometry.setAttribute("position", new THREE.Float32BufferAttribute(majorPositions, 3));
+      const majorMaterial = new THREE.LineBasicMaterial({
+        color: new THREE.Color(0xe7f1ff),
+        transparent: true,
+        opacity: majorOpacity
+      });
+      this.gridMajorLines = new THREE.LineSegments(majorGeometry, majorMaterial);
+      this.gridGroup.add(this.gridMajorLines);
+    }
+  }
+
   createTextSprite(text) {
+    const width = 512;
+    const height = 256;
     const canvas = document.createElement("canvas");
-    const size = 256;
-    canvas.width = size;
-    canvas.height = size;
+    canvas.width = width;
+    canvas.height = height;
     const ctx = canvas.getContext("2d");
-    ctx.clearRect(0, 0, size, size);
-    ctx.font = "bold 120px 'Inter', 'Segoe UI', sans-serif";
+    ctx.clearRect(0, 0, width, height);
+    ctx.font = "bold 140px 'Inter', 'Segoe UI', sans-serif";
     ctx.textAlign = "center";
     ctx.textBaseline = "middle";
     ctx.fillStyle = "#f0f6ff";
     ctx.shadowColor = "rgba(4, 6, 12, 0.85)";
-    ctx.shadowBlur = 12;
-    ctx.lineWidth = 18;
+    ctx.shadowBlur = 18;
+    ctx.lineWidth = 22;
     ctx.strokeStyle = "rgba(4, 6, 12, 0.85)";
-    ctx.strokeText(text, size / 2, size / 2);
+    const centerX = width / 2;
+    const centerY = height / 2;
+    ctx.strokeText(text, centerX, centerY);
     ctx.shadowBlur = 0;
-    ctx.fillText(text, size / 2, size / 2);
+    ctx.fillText(text, centerX, centerY);
 
     const texture = new THREE.CanvasTexture(canvas);
     texture.anisotropy = this.renderer.capabilities.getMaxAnisotropy?.() ?? 1;
@@ -232,7 +309,7 @@ export class SceneManager {
     });
 
     const sprite = new THREE.Sprite(material);
-    sprite.scale.set(4, 2, 1);
+    sprite.scale.set(3.5, 1.8, 1);
     sprite.userData.texture = texture;
     sprite.renderOrder = 2;
     return sprite;
@@ -247,64 +324,69 @@ export class SceneManager {
       return;
     }
 
-    const divisions = GRID_DIVISIONS;
-    const spanX = bounds.max.x - bounds.min.x;
-    const spanZ = bounds.max.z - bounds.min.z;
-    const stepX = divisions > 0 ? spanX / divisions : spanX;
-    const stepZ = divisions > 0 ? spanZ / divisions : spanZ;
-    const baseY = this.grid.position.y + 0.05;
+    const labelScale = Math.max(labelScaleFactor, 0.01);
+    const labelOffset = Math.max(0.2, labelScale * 0.4);
+    const baseY = (this.gridBaseY ?? bounds.min.y) + 0.06;
 
-    const offsetZ = Math.max(GRID_LABEL_OFFSET, Math.abs(spanZ) * 0.05);
-    const offsetX = Math.max(GRID_LABEL_OFFSET, Math.abs(spanX) * 0.05);
+    const eastMin = rawExtents?.east?.min ?? bounds.min.x;
+    const eastMax = rawExtents?.east?.max ?? bounds.max.x;
+    const northMin = rawExtents?.north?.min ?? -bounds.max.z;
+    const northMax = rawExtents?.north?.max ?? -bounds.min.z;
 
-    const eastLabelStep = (rawExtents?.east?.max ?? 0) - (rawExtents?.east?.min ?? 0);
-    const northLabelStep = (rawExtents?.north?.max ?? 0) - (rawExtents?.north?.min ?? 0);
+    const chooseStep = (range) => {
+      if (!Number.isFinite(range) || range <= 0) return 1;
+      if (range > 500) return 50;
+      if (range > 200) return 20;
+      if (range > 100) return 10;
+      if (range > 40) return 5;
+      if (range > 20) return 2;
+      return 1;
+    };
 
-    const formatValue = (value, range) => {
+    const formatValue = (value, step) => {
       if (!Number.isFinite(value)) return "0";
-      const magnitude = !Number.isFinite(range) || range === 0
-        ? Math.abs(value)
-        : Math.abs(range) / Math.max(divisions, 1);
-      if (magnitude >= 1000) return value.toFixed(0);
-      if (magnitude >= 100) return value.toFixed(1);
-      if (magnitude >= 1) return value.toFixed(2);
-      if (magnitude >= 0.1) return value.toFixed(3);
-      if (magnitude >= 0.01) return value.toFixed(4);
-      return value.toFixed(5);
-    };
-    const formatSigned = (value, range) => {
-      const formatted = formatValue(value, range);
-      return value >= 0 ? `+${formatted}` : formatted;
+      const absStep = Math.max(Math.abs(step), 1);
+      if (absStep >= 100) return Math.round(value).toString();
+      if (absStep >= 10) return value.toFixed(1);
+      if (absStep >= 1) return value.toFixed(2);
+      return value.toFixed(3);
     };
 
-    const toRawEast = (worldX) => (options.flipEast ? -worldX : worldX);
-    const toRawNorth = (worldZ) => {
-      const northWorld = -worldZ;
-      return options.flipNorth ? -northWorld : northWorld;
-    };
+    const eastStep = chooseStep(eastMax - eastMin);
+    const northStep = chooseStep(northMax - northMin);
 
-    const labelScale =
-      Math.max(Math.max(Math.abs(spanX), Math.abs(spanZ)) / SPREAD, 0.1) *
-      Math.max(0, labelScaleFactor);
+    const labelFrontZ = bounds.max.z + labelOffset;
+    const labelBackX = bounds.min.x - labelOffset;
 
-    const labelZ = bounds.max.z + offsetZ;
-    for (let i = 0; i <= divisions; i += 1) {
-      const worldX = divisions === 0 ? bounds.min.x : bounds.min.x + stepX * i;
-      const rawEast = toRawEast(worldX);
-      const eastSprite = this.createTextSprite(`E ${formatSigned(rawEast, eastLabelStep)}`);
-      eastSprite.scale.multiplyScalar(labelScale);
-      eastSprite.position.set(worldX, baseY, labelZ);
-      this.gridLabels.add(eastSprite);
+    const toWorldX = (rawEast) => (options.flipEast ? -rawEast : rawEast);
+    const toWorldZ = (rawNorth) => (options.flipNorth ? rawNorth : -rawNorth);
+
+    const eastStart = Math.floor(eastMin / eastStep) * eastStep;
+    const eastEnd = Math.ceil(eastMax / eastStep) * eastStep;
+    let eastCount = 0;
+    for (let value = eastStart; value <= eastEnd && eastCount < 400; value += eastStep) {
+      if (value < eastMin - 1e-6 || value > eastMax + 1e-6) continue;
+      const worldX = toWorldX(value);
+      const formatted = formatValue(value, eastStep);
+      const sprite = this.createTextSprite(`E ${value >= 0 ? "+" : ""}${formatted}`);
+      sprite.scale.multiplyScalar(labelScale);
+      sprite.position.set(worldX, baseY, labelFrontZ);
+      this.gridLabels.add(sprite);
+      eastCount += 1;
     }
 
-    const labelX = bounds.min.x - offsetX;
-    for (let i = 0; i <= divisions; i += 1) {
-      const worldZ = divisions === 0 ? bounds.min.z : bounds.min.z + stepZ * i;
-      const rawNorth = toRawNorth(worldZ);
-      const northSprite = this.createTextSprite(`N ${formatSigned(rawNorth, northLabelStep)}`);
-      northSprite.scale.multiplyScalar(labelScale);
-      northSprite.position.set(labelX, baseY, worldZ);
-      this.gridLabels.add(northSprite);
+    const northStart = Math.floor(northMin / northStep) * northStep;
+    const northEnd = Math.ceil(northMax / northStep) * northStep;
+    let northCount = 0;
+    for (let value = northStart; value <= northEnd && northCount < 400; value += northStep) {
+      if (value < northMin - 1e-6 || value > northMax + 1e-6) continue;
+      const worldZ = toWorldZ(value);
+      const formatted = formatValue(value, northStep);
+      const sprite = this.createTextSprite(`N ${value >= 0 ? "+" : ""}${formatted}`);
+      sprite.scale.multiplyScalar(labelScale);
+      sprite.position.set(labelBackX, baseY, worldZ);
+      this.gridLabels.add(sprite);
+      northCount += 1;
     }
   }
 
@@ -318,14 +400,11 @@ export class SceneManager {
     const center = new THREE.Vector3();
     bounds.getCenter(center);
 
-    const spanX = size.x === 0 ? SPREAD : size.x;
-    const spanZ = size.z === 0 ? SPREAD : size.z;
-    const scaleX = Math.max(spanX / SPREAD, 0.001);
-    const scaleZ = Math.max(spanZ / SPREAD, 0.001);
-    this.grid.scale.set(scaleX, 1, scaleZ);
+    const spanX = Math.max(size.x, 1);
+    const spanZ = Math.max(size.z, 1);
 
-    const baseY = Number.isFinite(bounds.min.y) ? bounds.min.y - 0.02 : this.grid.position.y;
-    this.grid.position.set(center.x, baseY, center.z);
+    const baseY = Number.isFinite(bounds.min.y) ? bounds.min.y - 0.02 : center.y - spanZ * 0.5;
+    this.gridBaseY = baseY;
 
     if (this.axesHelper) {
       const axisScale = Math.max(Math.max(spanX, spanZ) / SPREAD, 0.5);
@@ -333,6 +412,21 @@ export class SceneManager {
       this.axesHelper.scale.setScalar(axisScale);
     }
 
+    let minX = Math.floor(bounds.min.x);
+    let maxX = Math.ceil(bounds.max.x);
+    let minZ = Math.floor(bounds.min.z);
+    let maxZ = Math.ceil(bounds.max.z);
+
+    if (maxX - minX < 1) {
+      minX -= 1;
+      maxX += 1;
+    }
+    if (maxZ - minZ < 1) {
+      minZ -= 1;
+      maxZ += 1;
+    }
+
+    this.rebuildGridLines(minX, maxX, minZ, maxZ, baseY);
     this.updateGridLabels(bounds, rawExtents, options, labelScaleFactor);
   }
 
