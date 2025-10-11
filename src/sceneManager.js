@@ -471,6 +471,10 @@ export class SceneManager {
     this.clearPoints();
 
     if (!dataset?.rows?.length) {
+      this.disposeGridLines();
+      this.clearGridLabels();
+      this.lastBounds = null;
+      this.lastRawExtents = null;
       return;
     }
 
@@ -481,6 +485,8 @@ export class SceneManager {
       categoryColumn,
       layerColumn,
       categoryStyles = {},
+      layerStyles = {},
+      colorMode = "category",
       visibleLayers,
       visibleCategories,
       flipEast = false,
@@ -526,9 +532,17 @@ export class SceneManager {
         continue;
       }
 
+      let styleMap = categoryStyles;
+      let styleKey = categoryValue;
+
+      if (colorMode === "layer" && layerColumn) {
+        styleMap = layerStyles || {};
+        styleKey = String(row[layerColumn] ?? "").trim();
+      }
+
       const style =
-        (categoryValue && categoryStyles?.[categoryValue]) ||
-        categoryStyles?.__default__ || {
+        (styleKey && styleMap?.[styleKey]) ||
+        styleMap?.__default__ || {
           color: DEFAULT_COLOR,
           geometry: "sphere"
         };
@@ -560,6 +574,10 @@ export class SceneManager {
     }
 
     if (placedCount === 0) {
+      this.disposeGridLines();
+      this.clearGridLabels();
+      this.lastBounds = null;
+      this.lastRawExtents = null;
       return;
     }
 

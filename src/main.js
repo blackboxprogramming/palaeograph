@@ -23,11 +23,16 @@ const dom = {
   categorySelect: document.getElementById("category-column"),
   categoryConfig: document.getElementById("category-config"),
   categoryAll: document.getElementById("category-toggle-all"),
+  colorMode: document.getElementById("color-mode"),
   layerSelect: document.getElementById("layer-column"),
   layerFilters: document.getElementById("layer-filters"),
   layerAll: document.getElementById("layer-toggle-all"),
   pointScale: document.getElementById("point-scale"),
   labelScale: document.getElementById("label-scale"),
+  pointScaleMin: document.getElementById("point-scale-min"),
+  pointScaleMax: document.getElementById("point-scale-max"),
+  labelScaleMin: document.getElementById("label-scale-min"),
+  labelScaleMax: document.getElementById("label-scale-max"),
   cameraModeButtons: Array.from(document.querySelectorAll("[data-camera-mode]")),
   cameraViewButtons: Array.from(document.querySelectorAll("[data-camera-view]"))
 };
@@ -40,6 +45,60 @@ function createDefaultCategoryStyles() {
 
 const scene = new SceneManager();
 
+const clamp = (value, min, max) => Math.min(Math.max(value, min), max);
+
+function syncPointScaleControls() {
+  let min = Number(state.mapping.pointScaleMin);
+  let max = Number(state.mapping.pointScaleMax);
+  if (!Number.isFinite(min)) min = 0;
+  if (!Number.isFinite(max)) max = min + 1;
+  if (min < 0) min = 0;
+  if (max < min) {
+    max = min;
+  }
+  state.mapping.pointScaleMin = min;
+  state.mapping.pointScaleMax = max;
+  if (dom.pointScaleMin) dom.pointScaleMin.value = String(min);
+  if (dom.pointScaleMax) dom.pointScaleMax.value = String(max);
+  if (dom.pointScale) {
+    dom.pointScale.min = String(min);
+    dom.pointScale.max = String(Math.max(max, min));
+    state.mapping.pointScale = clamp(
+      Number(state.mapping.pointScale),
+      min,
+      Math.max(max, min)
+    );
+    dom.pointScale.value = String(state.mapping.pointScale);
+    scene.setPointScaleFactor(state.mapping.pointScale);
+  }
+}
+
+function syncLabelScaleControls() {
+  let min = Number(state.mapping.labelScaleMin);
+  let max = Number(state.mapping.labelScaleMax);
+  if (!Number.isFinite(min)) min = 0;
+  if (!Number.isFinite(max)) max = min + 1;
+  if (min < 0) min = 0;
+  if (max < min) {
+    max = min;
+  }
+  state.mapping.labelScaleMin = min;
+  state.mapping.labelScaleMax = max;
+  if (dom.labelScaleMin) dom.labelScaleMin.value = String(min);
+  if (dom.labelScaleMax) dom.labelScaleMax.value = String(max);
+  if (dom.labelScale) {
+    dom.labelScale.min = String(min);
+    dom.labelScale.max = String(Math.max(max, min));
+    state.mapping.labelScale = clamp(
+      Number(state.mapping.labelScale),
+      min,
+      Math.max(max, min)
+    );
+    dom.labelScale.value = String(state.mapping.labelScale);
+    scene.setLabelScaleFactor(state.mapping.labelScale);
+  }
+}
+
 const state = {
   dataset: null,
   columnStats: [],
@@ -50,14 +109,20 @@ const state = {
     categoryColumn: "",
     layerColumn: "",
     categoryStyles: createDefaultCategoryStyles(),
+    layerStyles: createDefaultCategoryStyles(),
     visibleLayers: null,
     categoryUniverse: new Set(),
     visibleCategories: null,
     flipEast: false,
     flipNorth: false,
     flipElevation: false,
+    colorMode: "category",
     pointScale: 1,
-    labelScale: 1
+    pointScaleMin: 0,
+    pointScaleMax: 3,
+    labelScale: 1,
+    labelScaleMin: 0,
+    labelScaleMax: 2
   },
   cameraMode: "perspective",
   cameraView: "free"
@@ -69,6 +134,23 @@ function setStatus(message) {
 }
 
 function resetUI() {
+  state.mapping.colorMode = "category";
+  state.mapping.categoryStyles = createDefaultCategoryStyles();
+  state.mapping.layerStyles = createDefaultCategoryStyles();
+  state.mapping.categoryUniverse = new Set();
+  state.mapping.visibleCategories = null;
+  state.mapping.xColumn = "";
+  state.mapping.yColumn = "";
+  state.mapping.zColumn = "";
+  state.mapping.categoryColumn = "";
+  state.mapping.layerColumn = "";
+  state.mapping.visibleLayers = null;
+  state.mapping.pointScaleMin = 0;
+  state.mapping.pointScaleMax = 3;
+  state.mapping.pointScale = 1;
+  state.mapping.labelScaleMin = 0;
+  state.mapping.labelScaleMax = 2;
+  state.mapping.labelScale = 1;
   populateSelect(dom.xSelect, []);
   populateSelect(dom.ySelect, []);
   populateSelect(dom.zSelect, []);
@@ -86,13 +168,17 @@ function resetUI() {
     dom.layerAll.indeterminate = false;
     dom.layerAll.disabled = true;
   }
-  state.mapping.pointScale = 1;
-  state.mapping.labelScale = 1;
-  if (dom.pointScale) {
-    dom.pointScale.value = String(state.mapping.pointScale);
-  }
-  if (dom.labelScale) {
-    dom.labelScale.value = String(state.mapping.labelScale);
+  state.mapping.pointScale = clamp(state.mapping.pointScale, state.mapping.pointScaleMin, state.mapping.pointScaleMax);
+  state.mapping.labelScale = clamp(state.mapping.labelScale, state.mapping.labelScaleMin, state.mapping.labelScaleMax);
+  if (dom.colorMode) dom.colorMode.value = state.mapping.colorMode;
+  syncPointScaleControls();
+  syncLabelScaleControls();
+  if (dom.categoryAll) {
+    dom.categoryAll.disabled = state.mapping.colorMode !== "category";
+    if (dom.categoryAll.disabled) {
+      dom.categoryAll.checked = true;
+      dom.categoryAll.indeterminate = false;
+    }
   }
   if (dom.flipEast) dom.flipEast.checked = state.mapping.flipEast;
   if (dom.flipNorth) dom.flipNorth.checked = state.mapping.flipNorth;
@@ -184,14 +270,21 @@ function handleFileList(fileList) {
       state.mapping.visibleLayers = null;
       state.mapping.categoryUniverse = new Set();
       state.mapping.visibleCategories = null;
+      state.mapping.layerStyles = createDefaultCategoryStyles();
+      state.mapping.colorMode = "category";
+      if (dom.colorMode) dom.colorMode.value = state.mapping.colorMode;
       state.mapping.pointScale = 1;
+      state.mapping.pointScaleMin = 0;
+      state.mapping.pointScaleMax = 3;
       state.mapping.labelScale = 1;
-      if (dom.pointScale) dom.pointScale.value = "1";
-      if (dom.labelScale) dom.labelScale.value = "1";
+      state.mapping.labelScaleMin = 0;
+      state.mapping.labelScaleMax = 2;
+      syncPointScaleControls();
+      syncLabelScaleControls();
       setStatus(`Loaded ${result.rows.length} rows, ${result.headers.length} columns.`);
       refreshColumnSelects();
       autoAssignAxes();
-      renderCategoryConfig();
+      renderStyleConfig();
       renderLayerFilters();
       renderScene();
     })
@@ -218,115 +311,217 @@ function refreshColumnSelects() {
   dom.layerSelect.value = state.mapping.layerColumn || "";
 }
 
-function renderCategoryConfig() {
-  const columnName = state.mapping.categoryColumn;
-  if (!columnName || !state.dataset) {
-    dom.categoryConfig.innerHTML = "<p class=\"empty-hint\">Select a category column to style finds.</p>";
-    if (dom.categoryAll) {
-      dom.categoryAll.checked = true;
-      dom.categoryAll.indeterminate = false;
-      dom.categoryAll.disabled = true;
-    }
-    state.mapping.categoryUniverse = new Set();
-    state.mapping.visibleCategories = null;
-    renderScene();
-    return;
-  }
+function renderStyleConfig() {
+  const container = dom.categoryConfig;
+  if (!container) return;
 
-  const stat = state.columnStats.find((column) => column.name === columnName);
-  const values = stat ? [...stat.uniqueValues].sort((a, b) => String(a).localeCompare(String(b))) : [];
-  if (!values.length) {
-    dom.categoryConfig.innerHTML = "<p class=\"empty-hint\">No category values detected.</p>";
-    state.mapping.categoryUniverse = new Set();
-    state.mapping.visibleCategories = null;
-    if (dom.categoryAll) {
-      dom.categoryAll.checked = true;
-      dom.categoryAll.indeterminate = false;
-      dom.categoryAll.disabled = true;
-    }
-    renderScene();
-    return;
-  }
-
-  const allKeys = values.map((value) => String(value).trim());
-  const previousUniverse = state.mapping.categoryUniverse;
-  const previouslyHidden = new Set();
-  if (previousUniverse && state.mapping.visibleCategories !== null) {
-    previousUniverse.forEach((key) => {
-      if (!state.mapping.visibleCategories.has(key)) {
-        previouslyHidden.add(key);
-      }
-    });
-  }
-
-  state.mapping.categoryUniverse = new Set(allKeys);
-  if (state.mapping.visibleCategories !== null) {
-    state.mapping.visibleCategories = new Set(
-      [...state.mapping.visibleCategories].filter((key) => state.mapping.categoryUniverse.has(key))
-    );
-    allKeys.forEach((key) => {
-      if (!previouslyHidden.has(key)) {
-        state.mapping.visibleCategories.add(key);
-      }
-    });
-  }
+  const mode = state.mapping.colorMode;
+  const dataset = state.dataset;
 
   if (dom.categoryAll) {
-    const visibleSet = state.mapping.visibleCategories;
-    const total = allKeys.length;
-    const allChecked = visibleSet === null ? true : allKeys.every((key) => visibleSet.has(key));
-    const anyChecked = visibleSet === null ? total > 0 : allKeys.some((key) => visibleSet.has(key));
-    dom.categoryAll.disabled = total === 0;
-    dom.categoryAll.checked = allChecked;
-    dom.categoryAll.indeterminate = !allChecked && anyChecked;
-    dom.categoryAll.onchange = () => {
-      if (dom.categoryAll.checked) {
-        state.mapping.visibleCategories = null;
-      } else {
-        state.mapping.visibleCategories = new Set();
-      }
-      renderCategoryConfig();
-    };
+    const disabled = mode !== "category";
+    dom.categoryAll.disabled = disabled;
+    if (disabled) {
+      dom.categoryAll.checked = true;
+      dom.categoryAll.indeterminate = false;
+      dom.categoryAll.onchange = null;
+    }
   }
 
-  dom.categoryConfig.innerHTML = "";
-  values.slice(0, 100).forEach((value, index) => {
+  if (!dataset) {
+    container.innerHTML = "<p class=\"empty-hint\">Load a dataset to configure colors.</p>";
+    return;
+  }
+
+  if (mode === "category") {
+    const columnName = state.mapping.categoryColumn;
+    if (!columnName) {
+      container.innerHTML = "<p class=\"empty-hint\">Select a category column to style finds.</p>";
+      state.mapping.categoryUniverse = new Set();
+      state.mapping.visibleCategories = null;
+      if (dom.categoryAll) {
+        dom.categoryAll.disabled = true;
+        dom.categoryAll.checked = true;
+        dom.categoryAll.indeterminate = false;
+      }
+      return;
+    }
+
+    const stat = state.columnStats.find((column) => column.name === columnName);
+    const values = stat ? [...stat.uniqueValues].sort((a, b) => String(a).localeCompare(String(b))) : [];
+    if (!values.length) {
+      container.innerHTML = "<p class=\"empty-hint\">No category values detected.</p>";
+      state.mapping.categoryUniverse = new Set();
+      state.mapping.visibleCategories = null;
+      if (dom.categoryAll) {
+        dom.categoryAll.disabled = true;
+        dom.categoryAll.checked = true;
+        dom.categoryAll.indeterminate = false;
+      }
+      return;
+    }
+
+    const allKeys = values.map((value) => String(value).trim());
+    const previousUniverse = state.mapping.categoryUniverse;
+    const previouslyHidden = new Set();
+    if (previousUniverse && state.mapping.visibleCategories !== null) {
+      previousUniverse.forEach((key) => {
+        if (!state.mapping.visibleCategories.has(key)) {
+          previouslyHidden.add(key);
+        }
+      });
+    }
+
+    state.mapping.categoryUniverse = new Set(allKeys);
+    if (state.mapping.visibleCategories !== null) {
+      state.mapping.visibleCategories = new Set(
+        [...state.mapping.visibleCategories].filter((key) => state.mapping.categoryUniverse.has(key))
+      );
+      allKeys.forEach((key) => {
+        if (!previouslyHidden.has(key)) {
+          state.mapping.visibleCategories.add(key);
+        }
+      });
+    }
+
+    if (dom.categoryAll) {
+      const visibleSet = state.mapping.visibleCategories;
+      const total = allKeys.length;
+      const allChecked = visibleSet === null ? true : allKeys.every((key) => visibleSet.has(key));
+      const anyChecked = visibleSet === null ? total > 0 : allKeys.some((key) => visibleSet.has(key));
+      dom.categoryAll.disabled = total === 0;
+      dom.categoryAll.checked = allChecked;
+      dom.categoryAll.indeterminate = !allChecked && anyChecked;
+      dom.categoryAll.onchange = () => {
+        if (dom.categoryAll.checked) {
+          state.mapping.visibleCategories = null;
+        } else {
+          state.mapping.visibleCategories = new Set();
+        }
+        renderStyleConfig();
+        renderScene();
+      };
+    }
+
+    container.innerHTML = "";
+    values.slice(0, 100).forEach((value, index) => {
+      const key = String(value).trim();
+      if (!state.mapping.categoryStyles[key]) {
+        state.mapping.categoryStyles[key] = {
+          geometry: shapeOptions[index % shapeOptions.length].value,
+          color: colorPalette[index % colorPalette.length]
+        };
+      }
+
+      const row = document.createElement("div");
+      row.className = "category-row";
+
+      const checkboxId = `category-${index}`;
+
+      const toggle = document.createElement("input");
+      toggle.type = "checkbox";
+      toggle.id = checkboxId;
+      toggle.checked = state.mapping.visibleCategories === null || state.mapping.visibleCategories.has(key);
+      toggle.addEventListener("change", () => {
+        if (state.mapping.visibleCategories === null) {
+          state.mapping.visibleCategories = new Set(allKeys);
+        }
+        if (toggle.checked) {
+          state.mapping.visibleCategories.add(key);
+        } else {
+          state.mapping.visibleCategories.delete(key);
+        }
+        renderStyleConfig();
+        renderScene();
+      });
+      const toggleCell = document.createElement("div");
+      toggleCell.className = "category-check";
+      toggleCell.appendChild(toggle);
+      row.appendChild(toggleCell);
+
+      const label = document.createElement("label");
+      label.className = "category-label";
+      label.htmlFor = checkboxId;
+      label.textContent = key || "(blank)";
+      row.appendChild(label);
+
+      const shapeSelect = document.createElement("select");
+      shapeOptions.forEach((shape) => {
+        const option = document.createElement("option");
+        option.value = shape.value;
+        option.textContent = shape.label;
+        shapeSelect.appendChild(option);
+      });
+      shapeSelect.value = state.mapping.categoryStyles[key].geometry;
+      shapeSelect.addEventListener("change", () => {
+        state.mapping.categoryStyles[key].geometry = shapeSelect.value;
+        renderScene();
+      });
+      row.appendChild(shapeSelect);
+
+      const colorInput = document.createElement("input");
+      colorInput.type = "color";
+      colorInput.value = state.mapping.categoryStyles[key].color;
+      colorInput.addEventListener("input", () => {
+        state.mapping.categoryStyles[key].color = colorInput.value;
+        renderScene();
+      });
+      row.appendChild(colorInput);
+
+      container.appendChild(row);
+    });
+
+    if (values.length > 100) {
+      const hint = document.createElement("p");
+      hint.className = "empty-hint";
+      hint.textContent = "Showing first 100 categories.";
+      container.appendChild(hint);
+    }
+
+    return;
+  }
+
+  // Layer color mode
+  const layerColumn = state.mapping.layerColumn;
+  if (!layerColumn) {
+    container.innerHTML = "<p class=\"empty-hint\">Select a layer column to colorize.</p>";
+    return;
+  }
+
+  const layerStat = state.columnStats.find((column) => column.name === layerColumn);
+  const layerValues = layerStat
+    ? [...layerStat.uniqueValues].sort((a, b) => String(a).localeCompare(String(b)))
+    : [];
+
+  if (!layerValues.length) {
+    container.innerHTML = "<p class=\"empty-hint\">No layer values detected.</p>";
+    return;
+  }
+
+  const styleMap = state.mapping.layerStyles;
+  layerValues.forEach((value, index) => {
     const key = String(value).trim();
-    if (!state.mapping.categoryStyles[key]) {
-      state.mapping.categoryStyles[key] = {
+    if (!styleMap[key]) {
+      styleMap[key] = {
         geometry: shapeOptions[index % shapeOptions.length].value,
         color: colorPalette[index % colorPalette.length]
       };
     }
+  });
+
+  container.innerHTML = "";
+  layerValues.slice(0, 150).forEach((value) => {
+    const key = String(value).trim();
 
     const row = document.createElement("div");
     row.className = "category-row";
 
-    const checkboxId = `category-${index}`;
+    const spacer = document.createElement("div");
+    spacer.className = "category-check";
+    row.appendChild(spacer);
 
-    const toggle = document.createElement("input");
-    toggle.type = "checkbox";
-    toggle.id = checkboxId;
-    toggle.checked = state.mapping.visibleCategories === null || state.mapping.visibleCategories.has(key);
-    toggle.addEventListener("change", () => {
-      if (state.mapping.visibleCategories === null) {
-        state.mapping.visibleCategories = new Set(allKeys);
-      }
-      if (toggle.checked) {
-        state.mapping.visibleCategories.add(key);
-      } else {
-        state.mapping.visibleCategories.delete(key);
-      }
-      renderCategoryConfig();
-    });
-    const toggleCell = document.createElement("div");
-    toggleCell.className = "category-check";
-    toggleCell.appendChild(toggle);
-    row.appendChild(toggleCell);
-
-    const label = document.createElement("label");
+    const label = document.createElement("span");
     label.className = "category-label";
-    label.htmlFor = checkboxId;
     label.textContent = key || "(blank)";
     row.appendChild(label);
 
@@ -337,33 +532,31 @@ function renderCategoryConfig() {
       option.textContent = shape.label;
       shapeSelect.appendChild(option);
     });
-    shapeSelect.value = state.mapping.categoryStyles[key].geometry;
+    shapeSelect.value = styleMap[key].geometry;
     shapeSelect.addEventListener("change", () => {
-      state.mapping.categoryStyles[key].geometry = shapeSelect.value;
+      styleMap[key].geometry = shapeSelect.value;
       renderScene();
     });
     row.appendChild(shapeSelect);
 
     const colorInput = document.createElement("input");
     colorInput.type = "color";
-    colorInput.value = state.mapping.categoryStyles[key].color;
+    colorInput.value = styleMap[key].color;
     colorInput.addEventListener("input", () => {
-      state.mapping.categoryStyles[key].color = colorInput.value;
+      styleMap[key].color = colorInput.value;
       renderScene();
     });
     row.appendChild(colorInput);
 
-    dom.categoryConfig.appendChild(row);
+    container.appendChild(row);
   });
 
-  if (values.length > 100) {
+  if (layerValues.length > 150) {
     const hint = document.createElement("p");
     hint.className = "empty-hint";
-    hint.textContent = "Showing first 100 categories.";
-    dom.categoryConfig.appendChild(hint);
+    hint.textContent = "Showing first 150 entries.";
+    container.appendChild(hint);
   }
-
-  renderScene();
 }
 
 function renderLayerFilters() {
@@ -376,6 +569,9 @@ function renderLayerFilters() {
       dom.layerAll.disabled = true;
     }
     state.mapping.visibleLayers = null;
+    if (state.mapping.colorMode === "layer") {
+      renderStyleConfig();
+    }
     renderScene();
     return;
   }
@@ -390,6 +586,9 @@ function renderLayerFilters() {
       dom.layerAll.disabled = true;
     }
     state.mapping.visibleLayers = null;
+    if (state.mapping.colorMode === "layer") {
+      renderStyleConfig();
+    }
     renderScene();
     return;
   }
@@ -459,6 +658,9 @@ function renderLayerFilters() {
     dom.layerFilters.appendChild(hint);
   }
 
+  if (state.mapping.colorMode === "layer") {
+    renderStyleConfig();
+  }
   renderScene();
 }
 
@@ -474,6 +676,8 @@ function renderScene() {
     categoryColumn: state.mapping.categoryColumn,
     layerColumn: state.mapping.layerColumn,
     categoryStyles: state.mapping.categoryStyles,
+    layerStyles: state.mapping.layerStyles,
+    colorMode: state.mapping.colorMode,
     visibleLayers: state.mapping.visibleLayers ? new Set(state.mapping.visibleLayers) : null,
     visibleCategories: state.mapping.visibleCategories === null ? null : new Set(state.mapping.visibleCategories),
     flipEast: state.mapping.flipEast,
@@ -583,7 +787,9 @@ if (dom.flipElevation) {
 if (dom.pointScale) {
   dom.pointScale.addEventListener("input", () => {
     const value = parseFloat(dom.pointScale.value);
-    state.mapping.pointScale = Number.isFinite(value) ? Math.max(0, value) : 1;
+    const min = Number(state.mapping.pointScaleMin);
+    const max = Number(state.mapping.pointScaleMax);
+    state.mapping.pointScale = clamp(Number.isFinite(value) ? value : min, min, Math.max(max, min));
     scene.setPointScaleFactor(state.mapping.pointScale);
   });
 }
@@ -591,8 +797,73 @@ if (dom.pointScale) {
 if (dom.labelScale) {
   dom.labelScale.addEventListener("input", () => {
     const value = parseFloat(dom.labelScale.value);
-    state.mapping.labelScale = Number.isFinite(value) ? Math.max(0, value) : 1;
+    const min = Number(state.mapping.labelScaleMin);
+    const max = Number(state.mapping.labelScaleMax);
+    state.mapping.labelScale = clamp(Number.isFinite(value) ? value : min, min, Math.max(max, min));
     scene.setLabelScaleFactor(state.mapping.labelScale);
+  });
+}
+
+if (dom.pointScaleMin) {
+  dom.pointScaleMin.addEventListener("change", () => {
+    const value = parseFloat(dom.pointScaleMin.value);
+    if (Number.isFinite(value)) {
+      state.mapping.pointScaleMin = value;
+      if (state.mapping.pointScaleMax < value) {
+        state.mapping.pointScaleMax = value;
+      }
+      syncPointScaleControls();
+    }
+  });
+}
+
+if (dom.pointScaleMax) {
+  dom.pointScaleMax.addEventListener("change", () => {
+    const value = parseFloat(dom.pointScaleMax.value);
+    if (Number.isFinite(value)) {
+      state.mapping.pointScaleMax = value;
+      if (state.mapping.pointScaleMin > value) {
+        state.mapping.pointScaleMin = value;
+      }
+      syncPointScaleControls();
+    }
+  });
+}
+
+if (dom.labelScaleMin) {
+  dom.labelScaleMin.addEventListener("change", () => {
+    const value = parseFloat(dom.labelScaleMin.value);
+    if (Number.isFinite(value)) {
+      state.mapping.labelScaleMin = value;
+      if (state.mapping.labelScaleMax < value) {
+        state.mapping.labelScaleMax = value;
+      }
+      syncLabelScaleControls();
+    }
+  });
+}
+
+if (dom.labelScaleMax) {
+  dom.labelScaleMax.addEventListener("change", () => {
+    const value = parseFloat(dom.labelScaleMax.value);
+    if (Number.isFinite(value)) {
+      state.mapping.labelScaleMax = value;
+      if (state.mapping.labelScaleMin > value) {
+        state.mapping.labelScaleMin = value;
+      }
+      syncLabelScaleControls();
+    }
+  });
+}
+
+if (dom.colorMode) {
+  dom.colorMode.addEventListener("change", () => {
+    state.mapping.colorMode = dom.colorMode.value;
+    if (state.mapping.colorMode === "category") {
+      state.mapping.visibleCategories = null;
+    }
+    renderStyleConfig();
+    renderScene();
   });
 }
 
@@ -601,13 +872,19 @@ dom.categorySelect.addEventListener("change", () => {
   state.mapping.categoryStyles = createDefaultCategoryStyles();
   state.mapping.categoryUniverse = new Set();
   state.mapping.visibleCategories = null;
-  renderCategoryConfig();
+  renderStyleConfig();
+  renderScene();
 });
 
 dom.layerSelect.addEventListener("change", () => {
   state.mapping.layerColumn = dom.layerSelect.value;
   state.mapping.visibleLayers = null;
+  state.mapping.layerStyles = createDefaultCategoryStyles();
   renderLayerFilters();
+  if (state.mapping.colorMode === "layer") {
+    renderStyleConfig();
+    renderScene();
+  }
 });
 
 dom.cameraModeButtons.forEach((button) => {
@@ -623,5 +900,6 @@ dom.cameraViewButtons.forEach((button) => {
 });
 
 resetUI();
+renderStyleConfig();
 scene.setCameraMode(state.cameraMode);
 scene.setCameraView(state.cameraView);
