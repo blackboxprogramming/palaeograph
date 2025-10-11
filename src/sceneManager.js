@@ -232,7 +232,7 @@ export class SceneManager {
     return sprite;
   }
 
-  updateGridLabels(bounds, rawExtents, options = {}) {
+  updateGridLabels(bounds, rawExtents, options = {}, labelScaleFactor = 1) {
     this.clearGridLabels();
     if (!bounds || !Number.isFinite(bounds.min.x) || !Number.isFinite(bounds.max.x)) {
       return;
@@ -274,7 +274,9 @@ export class SceneManager {
       return options.flipNorth ? -northWorld : northWorld;
     };
 
-    const labelScale = Math.max(Math.max(Math.abs(spanX), Math.abs(spanZ)) / SPREAD, 0.8);
+    const labelScale =
+      Math.max(Math.max(Math.abs(spanX), Math.abs(spanZ)) / SPREAD, 0.8) *
+      Math.max(0.1, labelScaleFactor);
 
     const labelZ = bounds.max.z + offsetZ;
     for (let i = 0; i <= divisions; i += 1) {
@@ -297,7 +299,7 @@ export class SceneManager {
     }
   }
 
-  updateGroundPlane(bounds, rawExtents, options) {
+  updateGroundPlane(bounds, rawExtents, options, labelScaleFactor = 1) {
     if (!bounds || !Number.isFinite(bounds.min.x) || !Number.isFinite(bounds.max.x)) {
       return;
     }
@@ -322,7 +324,7 @@ export class SceneManager {
       this.axesHelper.scale.setScalar(axisScale);
     }
 
-    this.updateGridLabels(bounds, rawExtents, options);
+    this.updateGridLabels(bounds, rawExtents, options, labelScaleFactor);
   }
 
   updateCameraFrame(bounds) {
@@ -380,7 +382,9 @@ export class SceneManager {
       visibleCategories,
       flipEast = false,
       flipNorth = false,
-      flipElevation = false
+      flipElevation = false,
+      pointScale = 1,
+      labelScale = 1
     } = mapping || {};
 
     if (!xColumn || !yColumn || !zColumn) {
@@ -432,7 +436,8 @@ export class SceneManager {
       const mesh = new THREE.Mesh(geometry, material);
       mesh.position.set(eastWorld, elevationWorld, -northWorld);
       mesh.rotation.set(Math.random() * Math.PI, Math.random() * Math.PI, Math.random() * Math.PI);
-      mesh.scale.setScalar(0.9);
+      const scale = Math.max(0.01, pointScale) * 0.9;
+      mesh.scale.setScalar(scale);
       this.pointGroup.add(mesh);
 
       worldPoint.set(eastWorld, elevationWorld, -northWorld);
@@ -452,7 +457,7 @@ export class SceneManager {
       return;
     }
 
-    this.updateGroundPlane(worldBounds, rawExtents, { flipEast, flipNorth });
+    this.updateGroundPlane(worldBounds, rawExtents, { flipEast, flipNorth }, labelScale);
     this.updateCameraFrame(worldBounds);
   }
 }

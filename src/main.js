@@ -26,6 +26,8 @@ const dom = {
   layerSelect: document.getElementById("layer-column"),
   layerFilters: document.getElementById("layer-filters"),
   layerAll: document.getElementById("layer-toggle-all"),
+  pointScale: document.getElementById("point-scale"),
+  labelScale: document.getElementById("label-scale"),
   cameraModeButtons: Array.from(document.querySelectorAll("[data-camera-mode]")),
   cameraViewButtons: Array.from(document.querySelectorAll("[data-camera-view]"))
 };
@@ -53,7 +55,9 @@ const state = {
     visibleCategories: null,
     flipEast: false,
     flipNorth: false,
-    flipElevation: false
+    flipElevation: false,
+    pointScale: 1,
+    labelScale: 1
   },
   cameraMode: "perspective",
   cameraView: "free"
@@ -81,6 +85,12 @@ function resetUI() {
     dom.layerAll.checked = true;
     dom.layerAll.indeterminate = false;
     dom.layerAll.disabled = true;
+  }
+  if (dom.pointScale) {
+    dom.pointScale.value = String(state.mapping.pointScale);
+  }
+  if (dom.labelScale) {
+    dom.labelScale.value = String(state.mapping.labelScale);
   }
   if (dom.flipEast) dom.flipEast.checked = state.mapping.flipEast;
   if (dom.flipNorth) dom.flipNorth.checked = state.mapping.flipNorth;
@@ -138,6 +148,10 @@ function handleFileList(fileList) {
       state.mapping.visibleLayers = null;
       state.mapping.categoryUniverse = new Set();
       state.mapping.visibleCategories = null;
+      state.mapping.pointScale = 1;
+      state.mapping.labelScale = 1;
+      if (dom.pointScale) dom.pointScale.value = "1";
+      if (dom.labelScale) dom.labelScale.value = "1";
       setStatus(`Loaded ${result.rows.length} rows, ${result.headers.length} columns.`);
       refreshColumnSelects();
       autoAssignAxes();
@@ -428,7 +442,9 @@ function renderScene() {
     visibleCategories: state.mapping.visibleCategories === null ? null : new Set(state.mapping.visibleCategories),
     flipEast: state.mapping.flipEast,
     flipNorth: state.mapping.flipNorth,
-    flipElevation: state.mapping.flipElevation
+    flipElevation: state.mapping.flipElevation,
+    pointScale: state.mapping.pointScale,
+    labelScale: state.mapping.labelScale
   });
 }
 
@@ -524,6 +540,22 @@ if (dom.flipNorth) {
 if (dom.flipElevation) {
   dom.flipElevation.addEventListener("change", () => {
     state.mapping.flipElevation = dom.flipElevation.checked;
+    renderScene();
+  });
+}
+
+if (dom.pointScale) {
+  dom.pointScale.addEventListener("input", () => {
+    const value = parseFloat(dom.pointScale.value);
+    state.mapping.pointScale = Number.isFinite(value) ? Math.max(0.01, value) : 1;
+    renderScene();
+  });
+}
+
+if (dom.labelScale) {
+  dom.labelScale.addEventListener("input", () => {
+    const value = parseFloat(dom.labelScale.value);
+    state.mapping.labelScale = Number.isFinite(value) ? Math.max(0.1, value) : 1;
     renderScene();
   });
 }
