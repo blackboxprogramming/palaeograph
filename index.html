@@ -1,138 +1,107 @@
-<!DOCTYPE html>
+<!doctype html>
 <html lang="en">
   <head>
-    <meta charset="UTF-8" />
+    <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
     <title>Lithograph</title>
-    <style>
-      * {
-        box-sizing: border-box;
-        margin: 0;
-        padding: 0;
-      }
-
-      body {
-        height: 100vh;
-        background: #040608;
-        color: #f0f6ff;
-        font-family: system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
-        display: flex;
-        align-items: center;
-        justify-content: center;
-      }
-
-      canvas {
-        width: 100vw;
-        height: 100vh;
-        display: block;
-      }
-
-      .overlay {
-        position: absolute;
-        top: 1.5rem;
-        left: 1.5rem;
-        background: rgba(2, 6, 12, 0.75);
-        padding: 0.75rem 1rem;
-        border-radius: 0.75rem;
-        border: 1px solid rgba(255, 255, 255, 0.08);
-        font-size: 0.95rem;
-        letter-spacing: 0.05em;
-        text-transform: uppercase;
-      }
-    </style>
-  </head>
-  <body>
-    <div class="overlay">Lithograph - Visualize archeological data</div>
+    <link rel="stylesheet" href="/src/style.css" />
     <script type="importmap">
       {
         "imports": {
           "three": "https://cdn.jsdelivr.net/npm/three@0.163/build/three.module.js",
-          "three/examples/jsm/": "https://cdn.jsdelivr.net/npm/three@0.163/examples/jsm/"
+          "three/examples/jsm/": "https://cdn.jsdelivr.net/npm/three@0.163/examples/jsm/",
+          "papaparse": "https://cdn.jsdelivr.net/npm/papaparse@5.4.1/+esm"
         }
       }
     </script>
-    <script type="module">
-      import * as THREE from "three";
-      import { OrbitControls } from "three/examples/jsm/controls/OrbitControls.js";
+    <script type="module" src="/src/main.js"></script>
+  </head>
+  <body>
+    <div id="ui-root" class="ui-panel">
+      <header class="panel-header">
+        <h1>Lithograph</h1>
+        <p>Upload excavation data and map it onto the 3D scene.</p>
+      </header>
 
-      const scene = new THREE.Scene();
-      scene.background = new THREE.Color(0x05080f);
+      <section class="panel-section">
+        <label class="field">
+          <span class="field-label">CSV file</span>
+          <input id="csv-input" type="file" accept=".csv,text/csv" />
+        </label>
+        <div id="dropzone" class="dropzone">Drop CSV file here</div>
+        <output id="load-status" class="status"></output>
+      </section>
 
-      const camera = new THREE.PerspectiveCamera(60, window.innerWidth / window.innerHeight, 0.1, 200);
-      camera.position.set(25, 25, 35);
+      <section class="panel-section">
+        <h2>Axis Mapping (East/North/Up)</h2>
+        <div class="axis-control">
+          <label class="field">
+            <span class="field-label">East (X)</span>
+            <select id="x-column"></select>
+          </label>
+          <label class="toggle">
+            <input type="checkbox" id="flip-east" />
+            <span>Flip East</span>
+          </label>
+        </div>
+        <div class="axis-control">
+          <label class="field">
+            <span class="field-label">North (Y)</span>
+            <select id="y-column"></select>
+          </label>
+          <label class="toggle">
+            <input type="checkbox" id="flip-north" />
+            <span>Flip North</span>
+          </label>
+        </div>
+        <div class="axis-control">
+          <label class="field">
+            <span class="field-label">Elevation (Z)</span>
+            <select id="z-column"></select>
+          </label>
+          <label class="toggle">
+            <input type="checkbox" id="flip-elevation" />
+            <span>Flip Elevation</span>
+          </label>
+        </div>
+      </section>
 
-      const renderer = new THREE.WebGLRenderer({ antialias: true });
-      renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
-      renderer.setSize(window.innerWidth, window.innerHeight);
-      document.body.appendChild(renderer.domElement);
+      <section class="panel-section">
+        <h2>Category Styling</h2>
+        <label class="field">
+          <span class="field-label">Category column</span>
+          <select id="category-column"></select>
+        </label>
+        <div id="category-config" class="category-config"></div>
+      </section>
 
-      const controls = new OrbitControls(camera, renderer.domElement);
-      controls.target.set(0, 0, 0);
-      controls.enableDamping = true;
-      controls.update();
+      <section class="panel-section">
+        <h2>Stratigraphy</h2>
+        <label class="field">
+          <span class="field-label">Layer column</span>
+          <select id="layer-column"></select>
+        </label>
+        <div id="layer-filters" class="layer-filters"></div>
+      </section>
+    </div>
 
-      const ambientLight = new THREE.AmbientLight(0xffffff, 0.6);
-      scene.add(ambientLight);
-
-      const keyLight = new THREE.DirectionalLight(0xffffff, 0.8);
-      keyLight.position.set(20, 30, 10);
-      scene.add(keyLight);
-
-      const geometries = [
-        new THREE.SphereGeometry(0.6, 16, 16),
-        new THREE.BoxGeometry(1, 1, 1),
-        new THREE.ConeGeometry(0.7, 1.5, 4)
-      ];
-
-      const pointCount = 100;
-      const spread = 30;
-
-      for (let i = 0; i < pointCount; i += 1) {
-        const geometry = geometries[Math.floor(Math.random() * geometries.length)];
-        const color = new THREE.Color().setHSL(Math.random(), 0.65, 0.5 + Math.random() * 0.2);
-        const material = new THREE.MeshStandardMaterial({ color, roughness: 0.2, metalness: 0.4 });
-        const mesh = new THREE.Mesh(geometry, material);
-
-        mesh.position.set(
-          THREE.MathUtils.randFloatSpread(spread),
-          THREE.MathUtils.randFloatSpread(spread),
-          THREE.MathUtils.randFloatSpread(spread)
-        );
-
-        mesh.rotation.set(
-          Math.random() * Math.PI,
-          Math.random() * Math.PI,
-          Math.random() * Math.PI
-        );
-
-        const scale = 0.5 + Math.random() * 0.75;
-        mesh.scale.setScalar(scale);
-
-        scene.add(mesh);
-      }
-
-      const grid = new THREE.GridHelper(60, 12, 0x6082ff, 0x224488);
-      grid.position.y = -15;
-      grid.material.opacity = 0.25;
-      grid.material.transparent = true;
-      scene.add(grid);
-
-      const axesHelper = new THREE.AxesHelper(10);
-      scene.add(axesHelper);
-
-      function animate() {
-        controls.update();
-        renderer.render(scene, camera);
-        requestAnimationFrame(animate);
-      }
-
-      animate();
-
-      window.addEventListener("resize", () => {
-        camera.aspect = window.innerWidth / window.innerHeight;
-        camera.updateProjectionMatrix();
-        renderer.setSize(window.innerWidth, window.innerHeight);
-      });
-    </script>
+    <div class="camera-controls">
+      <div class="camera-section">
+        <h3>Camera Mode</h3>
+        <div class="camera-buttons">
+          <button type="button" class="camera-button active" data-camera-mode="perspective">Perspective</button>
+          <button type="button" class="camera-button" data-camera-mode="orthographic">Orthographic</button>
+        </div>
+      </div>
+      <div class="camera-section">
+        <h3>Views</h3>
+        <div class="camera-buttons">
+          <button type="button" class="camera-button active" data-camera-view="free">Free</button>
+          <button type="button" class="camera-button" data-camera-view="top">Top</button>
+          <button type="button" class="camera-button" data-camera-view="east">East</button>
+          <button type="button" class="camera-button" data-camera-view="north">North</button>
+        </div>
+      </div>
+    </div>
   </body>
 </html>
