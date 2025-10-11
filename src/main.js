@@ -22,8 +22,10 @@ const dom = {
   flipElevation: document.getElementById("flip-elevation"),
   categorySelect: document.getElementById("category-column"),
   categoryConfig: document.getElementById("category-config"),
+  categoryAll: document.getElementById("category-toggle-all"),
   layerSelect: document.getElementById("layer-column"),
   layerFilters: document.getElementById("layer-filters"),
+  layerAll: document.getElementById("layer-toggle-all"),
   cameraModeButtons: Array.from(document.querySelectorAll("[data-camera-mode]")),
   cameraViewButtons: Array.from(document.querySelectorAll("[data-camera-view]"))
 };
@@ -70,6 +72,16 @@ function resetUI() {
   populateSelect(dom.layerSelect, []);
   dom.categoryConfig.innerHTML = "<p class=\"empty-hint\">Load a dataset to configure categories.</p>";
   dom.layerFilters.innerHTML = "<p class=\"empty-hint\">Select a layer column to filter.</p>";
+  if (dom.categoryAll) {
+    dom.categoryAll.checked = true;
+    dom.categoryAll.indeterminate = false;
+    dom.categoryAll.disabled = true;
+  }
+  if (dom.layerAll) {
+    dom.layerAll.checked = true;
+    dom.layerAll.indeterminate = false;
+    dom.layerAll.disabled = true;
+  }
   if (dom.flipEast) dom.flipEast.checked = state.mapping.flipEast;
   if (dom.flipNorth) dom.flipNorth.checked = state.mapping.flipNorth;
   if (dom.flipElevation) dom.flipElevation.checked = state.mapping.flipElevation;
@@ -160,6 +172,11 @@ function renderCategoryConfig() {
   const columnName = state.mapping.categoryColumn;
   if (!columnName || !state.dataset) {
     dom.categoryConfig.innerHTML = "<p class=\"empty-hint\">Select a category column to style finds.</p>";
+    if (dom.categoryAll) {
+      dom.categoryAll.checked = true;
+      dom.categoryAll.indeterminate = false;
+      dom.categoryAll.disabled = true;
+    }
     state.mapping.categoryUniverse = new Set();
     state.mapping.visibleCategories = null;
     renderScene();
@@ -172,6 +189,11 @@ function renderCategoryConfig() {
     dom.categoryConfig.innerHTML = "<p class=\"empty-hint\">No category values detected.</p>";
     state.mapping.categoryUniverse = new Set();
     state.mapping.visibleCategories = null;
+    if (dom.categoryAll) {
+      dom.categoryAll.checked = true;
+      dom.categoryAll.indeterminate = false;
+      dom.categoryAll.disabled = true;
+    }
     renderScene();
     return;
   }
@@ -199,6 +221,24 @@ function renderCategoryConfig() {
     });
   }
 
+  if (dom.categoryAll) {
+    const visibleSet = state.mapping.visibleCategories;
+    const total = allKeys.length;
+    const allChecked = visibleSet === null ? true : allKeys.every((key) => visibleSet.has(key));
+    const anyChecked = visibleSet === null ? total > 0 : allKeys.some((key) => visibleSet.has(key));
+    dom.categoryAll.disabled = total === 0;
+    dom.categoryAll.checked = allChecked;
+    dom.categoryAll.indeterminate = !allChecked && anyChecked;
+    dom.categoryAll.onchange = () => {
+      if (dom.categoryAll.checked) {
+        state.mapping.visibleCategories = null;
+      } else {
+        state.mapping.visibleCategories = new Set();
+      }
+      renderCategoryConfig();
+    };
+  }
+
   dom.categoryConfig.innerHTML = "";
   values.slice(0, 100).forEach((value, index) => {
     const key = String(value).trim();
@@ -212,8 +252,11 @@ function renderCategoryConfig() {
     const row = document.createElement("div");
     row.className = "category-row";
 
+    const checkboxId = `category-${index}`;
+
     const toggle = document.createElement("input");
     toggle.type = "checkbox";
+    toggle.id = checkboxId;
     toggle.checked = state.mapping.visibleCategories === null || state.mapping.visibleCategories.has(key);
     toggle.addEventListener("change", () => {
       if (state.mapping.visibleCategories === null) {
@@ -224,12 +267,16 @@ function renderCategoryConfig() {
       } else {
         state.mapping.visibleCategories.delete(key);
       }
-      renderScene();
+      renderCategoryConfig();
     });
-    row.appendChild(toggle);
+    const toggleCell = document.createElement("div");
+    toggleCell.className = "category-check";
+    toggleCell.appendChild(toggle);
+    row.appendChild(toggleCell);
 
-    const label = document.createElement("span");
+    const label = document.createElement("label");
     label.className = "category-label";
+    label.htmlFor = checkboxId;
     label.textContent = key || "(blank)";
     row.appendChild(label);
 
@@ -273,6 +320,11 @@ function renderLayerFilters() {
   const columnName = state.mapping.layerColumn;
   if (!columnName || !state.dataset) {
     dom.layerFilters.innerHTML = "<p class=\"empty-hint\">Select a layer column to toggle strata.</p>";
+    if (dom.layerAll) {
+      dom.layerAll.checked = true;
+      dom.layerAll.indeterminate = false;
+      dom.layerAll.disabled = true;
+    }
     state.mapping.visibleLayers = null;
     renderScene();
     return;
@@ -282,38 +334,71 @@ function renderLayerFilters() {
   const values = stat ? [...stat.uniqueValues].sort((a, b) => String(a).localeCompare(String(b))) : [];
   if (!values.length) {
     dom.layerFilters.innerHTML = "<p class=\"empty-hint\">No layer values detected.</p>";
+    if (dom.layerAll) {
+      dom.layerAll.checked = true;
+      dom.layerAll.indeterminate = false;
+      dom.layerAll.disabled = true;
+    }
     state.mapping.visibleLayers = null;
     renderScene();
     return;
   }
 
-  if (!state.mapping.visibleLayers || state.mapping.visibleLayers.size === 0) {
-    state.mapping.visibleLayers = new Set(values.map((value) => String(value).trim()));
+  const allKeys = values.map((value) => String(value).trim());
+
+  if (dom.layerAll) {
+    const visibleSet = state.mapping.visibleLayers;
+    const total = allKeys.length;
+    const allChecked = visibleSet === null ? true : allKeys.every((key) => visibleSet.has(key));
+    const anyChecked = visibleSet === null ? total > 0 : allKeys.some((key) => visibleSet.has(key));
+    dom.layerAll.disabled = total === 0;
+    dom.layerAll.checked = allChecked;
+    dom.layerAll.indeterminate = !allChecked && anyChecked;
+    dom.layerAll.onchange = () => {
+      if (dom.layerAll.checked) {
+        state.mapping.visibleLayers = null;
+      } else {
+        state.mapping.visibleLayers = new Set();
+      }
+      renderLayerFilters();
+    };
   }
 
   dom.layerFilters.innerHTML = "";
-  values.slice(0, 200).forEach((value) => {
+  values.slice(0, 200).forEach((value, index) => {
     const key = String(value).trim();
     const row = document.createElement("div");
     row.className = "layer-row";
 
     const checkbox = document.createElement("input");
     checkbox.type = "checkbox";
-    checkbox.checked = state.mapping.visibleLayers.has(key);
+    checkbox.checked =
+      state.mapping.visibleLayers === null || state.mapping.visibleLayers.has(key);
+    const checkboxId = `layer-${index}`;
+    checkbox.id = checkboxId;
     checkbox.addEventListener("change", () => {
+      if (state.mapping.visibleLayers === null) {
+        state.mapping.visibleLayers = new Set(allKeys);
+      }
       if (checkbox.checked) {
         state.mapping.visibleLayers.add(key);
       } else {
         state.mapping.visibleLayers.delete(key);
       }
-      renderScene();
+      renderLayerFilters();
     });
 
-    const label = document.createElement("label");
-    label.textContent = key || "(blank)";
-    label.prepend(checkbox);
+    const toggleWrapper = document.createElement("div");
+    toggleWrapper.className = "layer-check";
+    toggleWrapper.appendChild(checkbox);
+    row.appendChild(toggleWrapper);
 
+    const label = document.createElement("label");
+    label.className = "layer-label";
+    label.htmlFor = checkboxId;
+    label.textContent = key || "(blank)";
     row.appendChild(label);
+
     dom.layerFilters.appendChild(row);
   });
 
@@ -449,12 +534,11 @@ dom.categorySelect.addEventListener("change", () => {
   state.mapping.categoryUniverse = new Set();
   state.mapping.visibleCategories = null;
   renderCategoryConfig();
-  renderScene();
 });
 
 dom.layerSelect.addEventListener("change", () => {
   state.mapping.layerColumn = dom.layerSelect.value;
-  state.mapping.visibleLayers = new Set();
+  state.mapping.visibleLayers = null;
   renderLayerFilters();
 });
 
