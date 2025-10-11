@@ -1,3 +1,6 @@
+import * as THREE from "three";
+import { OBJLoader } from "three/examples/jsm/loaders/OBJLoader.js";
+import { MTLLoader } from "three/examples/jsm/loaders/MTLLoader.js";
 import { parseCSV, inferBestNumericColumns, coerceNumber } from "./csvLoader.js";
 import { SceneManager } from "./sceneManager.js";
 
@@ -12,6 +15,10 @@ const colorPalette = ["#6ea1ff", "#f47b67", "#f2d479", "#74d0a7", "#da8cff", "#b
 
 const dom = {
   fileInput: document.getElementById("csv-input"),
+  objInput: document.getElementById("obj-input"),
+  mtlInput: document.getElementById("mtl-input"),
+  textureInput: document.getElementById("texture-input"),
+  importObjButton: document.getElementById("import-obj"),
   dropzone: document.getElementById("dropzone"),
   status: document.getElementById("load-status"),
   xSelect: document.getElementById("x-column"),
@@ -826,7 +833,7 @@ function collectPointsForExport({ visibleOnly }) {
 function exportPly({ visibleOnly }) {
   const points = collectPointsForExport({ visibleOnly });
   if (!points.length) {
-    alert("No points available to export.");
+    setStatus("No points available to export.");
     return;
   }
 
@@ -862,6 +869,74 @@ function exportPly({ visibleOnly }) {
   link.click();
   document.body.removeChild(link);
   setTimeout(() => URL.revokeObjectURL(url), 0);
+  setStatus(`Exported ${visibleOnly ? "visible" : "all"} points to ${filename}`);
+}
+
+async function importObj() {
+  if (!dom.objInput || dom.objInput.files.length === 0) {
+    setStatus("Select an OBJ file to import.");
+    return;
+  }
+
+  const objFile = dom.objInput.files[0];
+  const mtlFile = dom.mtlInput?.files?.[0] ?? null;
+  const textureFiles = dom.textureInput ? Array.from(dom.textureInput.files) : [];
+
+  const urlMap = new Map();
+  const cleanupUrls = [];
+  const addFileUrl = (file) => {
+    const url = URL.createObjectURL(file);
+    cleanupUrls.push(url);
+    urlMap.set(file.name.toLowerCase(), url);
+    return url;
+  };
+
+  const objUrl = addFileUrl(objFile);
+  if (mtlFile) addFileUrl(mtlFile);
+  textureFiles.forEach(addFileUrl);
+
+  const manager = new THREE.LoadingManager();
+  manager.setURLModifier((url) => {
+    if (!url || url.startsWith("blob:")) return url;
+    const normalized = url.replace(/^\.\//, "");
+    const base = normalized.split(/[\\/]/).pop()?.toLowerCase() ?? normalized.toLowerCase();
+    return urlMap.get(base) || url;
+  });
+
+  const objLoader = new OBJLoader(manager);
+
+  try {
+    setStatus(`Importing OBJ “${objFile.name}”…`);
+    if (mtlFile) {
+      const mtlLoader = new MTLLoader(manager);
+      const materialUrl = urlMap.get(mtlFile.name.toLowerCase());
+      if (materialUrl) {
+        const materials = await mtlLoader.loadAsync(materialUrl);
+        materials.preload();
+        objLoader.setMaterials(materials);
+      }
+    }
+
+    const object = await objLoader.loadAsync(objUrl);
+    object.traverse((child) => {
+      if (child.isMesh) {
+        child.material.side = THREE.DoubleSide;
+        child.material.needsUpdate = true;
+      }
+    });
+
+    scene.addImportedObject(object);
+    scene.requestFrame();
+    setStatus(`Imported OBJ “${objFile.name}”.`);
+  } catch (error) {
+    console.error(error);
+    setStatus(`Failed to import OBJ: ${error.message || error}`);
+  } finally {
+    cleanupUrls.forEach((url) => URL.revokeObjectURL(url));
+    if (dom.objInput) dom.objInput.value = "";
+    if (dom.mtlInput) dom.mtlInput.value = "";
+    if (dom.textureInput) dom.textureInput.value = "";
+  }
 }
 
 function updateCameraButtons() {
@@ -1104,6 +1179,21 @@ dom.layerSelect.addEventListener("change", () => {
   }
 });
 
+// Tab switching
+Array.from(document.querySelectorAll(".tab-button")).forEach((button) => {
+  button.addEventListener("click", () => {
+    const targetId = button.dataset.tab;
+    Array.from(document.querySelectorAll(".tab-button")).forEach((btn) =>
+      btn.classList.toggle("active", btn === button)
+    );
+    Array.from(document.querySelectorAll(".tab-panel")).forEach((panel) => {
+      const isActive = panel.id === targetId;
+      panel.classList.toggle("active", isActive);
+      panel.toggleAttribute("hidden", !isActive);
+    });
+  });
+});
+
 dom.cameraModeButtons.forEach((button) => {
   button.addEventListener("click", () => {
     applyCameraMode(button.dataset.cameraMode);
@@ -1120,3 +1210,11 @@ resetUI();
 renderStyleConfig();
 scene.setCameraMode(state.cameraMode);
 scene.setCameraView(state.cameraView);
+if (dom.importObjButton) {
+  dom.importObjButton.addEventListener("click", () => {
+    importObj().catch((error) => {
+      console.error(error);
+      setStatus("Failed to import OBJ. See console for details.");
+    });
+  });
+}

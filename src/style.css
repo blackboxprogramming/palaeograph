@@ -39,6 +39,50 @@ canvas {
   flex-direction: column;
 }
 
+.tab-bar {
+  display: flex;
+  gap: 0.5rem;
+  margin-bottom: 1rem;
+}
+
+.tab-button {
+  flex: 1;
+  padding: 0.5rem 0.75rem;
+  border-radius: 0.6rem;
+  border: 1px solid rgba(255, 255, 255, 0.15);
+  background: rgba(4, 6, 8, 0.55);
+  color: inherit;
+  font-size: 0.82rem;
+  letter-spacing: 0.05em;
+  text-transform: uppercase;
+  cursor: pointer;
+  transition: background 0.2s ease, border-color 0.2s ease;
+}
+
+.tab-button.active {
+  background: rgba(110, 161, 255, 0.25);
+  border-color: rgba(110, 161, 255, 0.6);
+}
+
+.tab-panels {
+  flex: 1;
+  display: grid;
+}
+
+.tab-panel {
+  display: none;
+  gap: 1rem;
+}
+
+.tab-panel.active {
+  display: grid;
+  gap: 1rem;
+}
+
+.tab-panel[hidden] {
+  display: none;
+}
+
 .panel-header h1 {
   margin: 0;
   font-size: 1.25rem;

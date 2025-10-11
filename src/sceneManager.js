@@ -22,7 +22,7 @@ export class SceneManager {
     this.labelScaleFactor = 1;
     this.lastBounds = null;
     this.lastRawExtents = null;
-    this.lastFlipOptions = { flipEast: false, flipNorth: false };
+    this.lastFlipOptions = { flipEast: false, flipNorth: false, flipElevation: false };
     this.cameraInitialized = false;
 
     this.backgroundColor = new THREE.Color(0x05080f);
@@ -72,6 +72,10 @@ export class SceneManager {
     this.gridLines = null;
     this.gridMajorLines = null;
     this.gridBaseY = 0;
+
+    this.importGroup = new THREE.Group();
+    this.scene.add(this.importGroup);
+    this.importBounds = null;
 
     this.axesHelper = new THREE.AxesHelper(10);
     this.scene.add(this.axesHelper);
@@ -335,6 +339,75 @@ export class SceneManager {
     }
   }
 
+  cloneRawExtents(raw) {
+    if (!raw) return null;
+    return {
+      east: { min: raw.east.min, max: raw.east.max },
+      north: { min: raw.north.min, max: raw.north.max },
+      elevation: { min: raw.elevation.min, max: raw.elevation.max }
+    };
+  }
+
+  rawExtentsFromBounds(bounds) {
+    if (!bounds) return null;
+    return {
+      east: { min: bounds.min.x, max: bounds.max.x },
+      north: { min: -bounds.max.z, max: -bounds.min.z },
+      elevation: { min: bounds.min.y, max: bounds.max.y }
+    };
+  }
+
+  mergeRawExtents(target, source) {
+    if (!source) return target;
+    if (!target) {
+      return this.cloneRawExtents(source);
+    }
+    target.east.min = Math.min(target.east.min, source.east.min);
+    target.east.max = Math.max(target.east.max, source.east.max);
+    target.north.min = Math.min(target.north.min, source.north.min);
+    target.north.max = Math.max(target.north.max, source.north.max);
+    target.elevation.min = Math.min(target.elevation.min, source.elevation.min);
+    target.elevation.max = Math.max(target.elevation.max, source.elevation.max);
+    return target;
+  }
+
+  combineBounds(bounds) {
+    let combined = bounds ? bounds.clone() : null;
+    if (this.importBounds) {
+      combined = combined ? combined.union(this.importBounds) : this.importBounds.clone();
+    }
+    return combined;
+  }
+
+  combineRawExtents(rawExtents) {
+    let combined = rawExtents ? this.cloneRawExtents(rawExtents) : null;
+    if (this.importBounds) {
+      combined = this.mergeRawExtents(combined, this.rawExtentsFromBounds(this.importBounds));
+    }
+    return combined;
+  }
+
+  reframeToCombinedBounds() {
+    const combinedBounds = this.combineBounds(null);
+    const combinedRaw = this.combineRawExtents(null) || this.rawExtentsFromBounds(this.importBounds);
+    if (!combinedBounds || !combinedRaw) return;
+    this.lastBounds = combinedBounds.clone();
+    this.lastRawExtents = combinedRaw;
+    this.updateGroundPlane(combinedBounds, combinedRaw, this.lastFlipOptions, this.labelScaleFactor);
+    this.updateCameraFrame(combinedBounds, { force: true });
+    this.shouldFrameNextUpdate = false;
+    this.cameraInitialized = true;
+  }
+
+  addImportedObject(object) {
+    this.importGroup.add(object);
+    const bounds = new THREE.Box3().setFromObject(object);
+    if (!bounds.isEmpty()) {
+      this.importBounds = this.importBounds ? this.importBounds.union(bounds) : bounds.clone();
+      this.reframeToCombinedBounds();
+    }
+  }
+
   rebuildGridLines(minX, maxX, minZ, maxZ, baseY) {
     this.disposeGridLines();
     this.gridMajorLines = null;
@@ -549,6 +622,11 @@ export class SceneManager {
     const baseY = Number.isFinite(bounds.min.y) ? bounds.min.y - 0.02 : center.y - spanZ * 0.5;
     this.gridBaseY = baseY;
 
+    const normalizedRaw = rawExtents ? this.cloneRawExtents(rawExtents) : this.rawExtentsFromBounds(bounds);
+    if (!normalizedRaw) {
+      return;
+    }
+
     if (this.axesHelper) {
       const axisScale = Math.max(Math.max(spanX, spanZ) / SPREAD, 0.5);
       this.axesHelper.position.set(center.x, baseY, center.z);
@@ -571,7 +649,7 @@ export class SceneManager {
     }
 
     this.rebuildGridLines(minX, maxX, minZ, maxZ, baseY);
-    this.updateGridLabels(bounds, rawExtents, options, labelScaleFactor);
+    this.updateGridLabels(bounds, normalizedRaw, options, labelScaleFactor);
   }
 
   updateCameraFrame(bounds, { force = false } = {}) {
@@ -688,7 +766,7 @@ export class SceneManager {
     let placedCount = 0;
     this.pointScaleFactor = Math.max(0, pointScale);
     this.labelScaleFactor = Math.max(0, labelScale);
-    this.lastFlipOptions = { flipEast, flipNorth };
+    this.lastFlipOptions = { flipEast, flipNorth, flipElevation };
 
     for (const row of rows) {
       const eastRaw = coerceNumber(row[xColumn]);
@@ -749,19 +827,21 @@ export class SceneManager {
       this.lastRawExtents = null;
       this.shouldFrameNextUpdate = true;
       this.cameraInitialized = false;
+      if (this.importBounds) {
+        this.reframeToCombinedBounds();
+      }
       return;
     }
 
-    this.lastBounds = worldBounds.clone();
-    this.lastRawExtents = {
-      east: { ...rawExtents.east },
-      north: { ...rawExtents.north },
-      elevation: { ...rawExtents.elevation }
-    };
+    const combinedBounds = this.combineBounds(worldBounds);
+    const combinedRawExtents = this.combineRawExtents(rawExtents);
+
+    this.lastBounds = combinedBounds.clone();
+    this.lastRawExtents = this.cloneRawExtents(combinedRawExtents);
 
     const shouldFrame = this.shouldFrameNextUpdate || !this.cameraInitialized;
-    this.updateGroundPlane(this.lastBounds, this.lastRawExtents, this.lastFlipOptions, this.labelScaleFactor);
-    this.updateCameraFrame(this.lastBounds, { force: shouldFrame });
+    this.updateGroundPlane(combinedBounds, combinedRawExtents, this.lastFlipOptions, this.labelScaleFactor);
+    this.updateCameraFrame(combinedBounds, { force: shouldFrame });
     if (shouldFrame) {
       this.shouldFrameNextUpdate = false;
       this.cameraInitialized = true;
