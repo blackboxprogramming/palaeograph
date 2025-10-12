@@ -1,29 +1,37 @@
 # Paleograph – Field Data Visualisation
 
-Paleograph is a browser-based 3D viewer built for archaeologists who need to explore excavation datasets without leaving the trench. It accepts CSV exports that contain stratigraphic layers, find categories and spatial coordinates, then renders each find as an interactive object in a Three.js scene. The interface runs entirely on a static host, so all analysis stays on the workstation that serves the files.
-
-## Screenshots
-
 ![Dataset overview with imported mesh](https://raw.githubusercontent.com/DFin/palaeograph/main/assets/screenshot-1.png)
 
-![Layer filtering and camera controls](https://raw.githubusercontent.com/DFin/palaeograph/main/assets/screenshot-2.png)
+Paleograph is a browser-based 3D viewer built for archaeologists who need to explore excavation datasets without leaving the trench. It accepts CSV exports that contain stratigraphic layers, find categories and spatial coordinates, then renders each find as an interactive object in a Three.js scene. The interface runs entirely on a static host, so all analysis stays on the workstation that serves the files.
+
 
 ## Use Cases
 
 - Rapid inspection of context sheets or trench notebooks exported as CSV.
 - Comparing finds across stratigraphic layers to identify depositional patterns.
 - Highlighting artefact categories (bone, lithic, ceramic, etc.) using custom geometry and colour schemes.
-- Filtering layers while maintaining a consistent camera view for presentation or field discussion.
+- Filtering layers for presentation or field discussion.
+- Export currently viewed or all datapoints as colored ply pointcloud for external usage in Meshlab or a CAD application
 
 ## Key Features
 
+- **Completely local** No data is uploaed. The whole program runs locally in your browser. 
 - **Inline CSV upload** (drag & drop or file picker) with automatic header detection.
 - **Axis mapping** for East, North and Elevation columns, honouring geospatial orientations (no coordinate normalisation).
 - **Colour modes:** toggle between category-based styling and layer-based styling, each with editable palettes and geometry.
 - **Stratigraphy filters** to show/hide layers without resetting the camera.
 - **Camera presets** (top, front, side, free) plus orthographic/perspective switchers that preserve your chosen viewpoint.
-- **Scalable visuals:** point and label size sliders with adjustable ranges (always 100 increments between min/max).
+- **Scalable visuals:** point and label size sliders with adjustable ranges 
 - **Meter-based ground grid** and bounding-box labels that track the visible dataset.
+
+## Screenshots
+
+![screenshot 1](https://raw.githubusercontent.com/DFin/palaeograph/main/assets/screenshot-1.png)
+
+![screenshot 2](https://raw.githubusercontent.com/DFin/palaeograph/main/assets/screenshot-2.png)
+
+![screenshot 3](https://raw.githubusercontent.com/DFin/palaeograph/main/assets/screenshot-3.png)
+
 
 ## Workflow
 
