@@ -18,8 +18,8 @@ export class SceneManager {
     this.sceneCenter = new THREE.Vector3(0, 0, 0);
     this.sceneRadius = SPREAD / 2;
     this.pointBaseScale = 0.9;
-    this.pointScaleFactor = 0.1;
-    this.labelScaleFactor = 0.1;
+    this.pointScaleFactor = 1;
+    this.labelScaleFactor = 1;
     this.lastBounds = null;
     this.lastRawExtents = null;
     this.lastFlipOptions = { flipEast: false, flipNorth: false, flipElevation: false };
@@ -76,6 +76,10 @@ export class SceneManager {
     this.importGroup = new THREE.Group();
     this.scene.add(this.importGroup);
     this.importBounds = null;
+    this.importEntries = [];
+    this.importOrientation = { forward: "+Y", up: "+Z" };
+    this.importOrientationMatrix =
+      this.computeOrientationMatrix(this.importOrientation) || new THREE.Matrix4().identity();
 
     this.axesHelper = new THREE.AxesHelper(10);
     this.scene.add(this.axesHelper);
@@ -399,42 +403,180 @@ export class SceneManager {
     this.cameraInitialized = true;
   }
 
-  addImportedObject(object) {
-    const root = object.clone(true);
-    root.traverse((child) => {
-      if (child.isMesh) {
-        const matrix = child.matrix;
-        const position = new THREE.Vector3();
-        const quaternion = new THREE.Quaternion();
-        const scale = new THREE.Vector3();
-        matrix.decompose(position, quaternion, scale);
+  parseAxisSelection(value, fallbackAxis, fallbackSign = 1) {
+    const fallback = {
+      axis: fallbackAxis,
+      sign: fallbackSign >= 0 ? 1 : -1
+    };
+    if (typeof value !== "string") {
+      return fallback;
+    }
+    const trimmed = value.trim().toUpperCase();
+    if (!trimmed) {
+      return fallback;
+    }
+    let sign = 1;
+    let axis = trimmed;
+    if (trimmed.startsWith("-")) {
+      sign = -1;
+      axis = trimmed.slice(1);
+    } else if (trimmed.startsWith("+")) {
+      axis = trimmed.slice(1);
+    }
+    if (!axis || !"XYZ".includes(axis)) {
+      return fallback;
+    }
+    return { axis, sign };
+  }
 
-        const flip = new THREE.Matrix4()
-          .makeRotationZ(-Math.PI / 2)
-          .multiply(new THREE.Matrix4().makeScale(1, 1, -1));
+  normalizeOrientation(options = {}, fallback = this.importOrientation) {
+    const base = fallback || { forward: "+Y", up: "+Z" };
+    const forwardInfo = this.parseAxisSelection(options.forwardAxis ?? options.forward ?? base.forward, "Y", 1);
+    const upInfo = this.parseAxisSelection(options.upAxis ?? options.up ?? base.up, "Z", 1);
+    if (forwardInfo.axis === upInfo.axis) {
+      return null;
+    }
+    return {
+      forward: `${forwardInfo.sign >= 0 ? "+" : "-"}${forwardInfo.axis}`,
+      up: `${upInfo.sign >= 0 ? "+" : "-"}${upInfo.axis}`
+    };
+  }
 
-        const transformed = new THREE.Matrix4()
-          .compose(position, quaternion, scale)
-          .premultiply(flip);
+  computeOrientationMatrix(orientation) {
+    const normalized = orientation || this.importOrientation || { forward: "+Y", up: "+Z" };
+    const forwardInfo = this.parseAxisSelection(normalized.forward, "Y", 1);
+    const upInfo = this.parseAxisSelection(normalized.up, "Z", 1);
+    if (forwardInfo.axis === upInfo.axis) {
+      return null;
+    }
 
-        const newPosition = new THREE.Vector3();
-        const newQuaternion = new THREE.Quaternion();
-        const newScale = new THREE.Vector3();
-        transformed.decompose(newPosition, newQuaternion, newScale);
+    const worldForward = new THREE.Vector3(0, 0, -1);
+    const worldUp = new THREE.Vector3(0, 1, 0);
 
-        child.position.copy(newPosition);
-        child.quaternion.copy(newQuaternion);
-        child.scale.copy(newScale);
-        child.updateMatrix();
+    const axisMap = {
+      X: null,
+      Y: null,
+      Z: null
+    };
+
+    axisMap[forwardInfo.axis] = worldForward.clone().multiplyScalar(forwardInfo.sign >= 0 ? 1 : -1);
+    axisMap[upInfo.axis] = worldUp.clone().multiplyScalar(upInfo.sign >= 0 ? 1 : -1);
+
+    const derivedAxis = ["X", "Y", "Z"].find((axis) => axis !== forwardInfo.axis && axis !== upInfo.axis);
+    if (derivedAxis === "X") {
+      if (!axisMap.Y || !axisMap.Z) {
+        return null;
+      }
+      axisMap.X = axisMap.Y.clone().cross(axisMap.Z);
+    } else if (derivedAxis === "Y") {
+      if (!axisMap.Z || !axisMap.X) {
+        return null;
+      }
+      axisMap.Y = axisMap.Z.clone().cross(axisMap.X);
+    } else if (derivedAxis === "Z") {
+      if (!axisMap.X || !axisMap.Y) {
+        return null;
+      }
+      axisMap.Z = axisMap.X.clone().cross(axisMap.Y);
+    }
+
+    const vectors = [axisMap.X, axisMap.Y, axisMap.Z];
+    if (vectors.some((vec) => !vec || vec.lengthSq() < 1e-8)) {
+      return null;
+    }
+
+    vectors.forEach((vec) => vec.normalize());
+
+    const handedness = new THREE.Vector3()
+      .copy(axisMap.X)
+      .cross(axisMap.Y)
+      .dot(axisMap.Z);
+    if (handedness < 0 && derivedAxis && axisMap[derivedAxis]) {
+      // Flip the derived axis to preserve right-handed orientation.
+      axisMap[derivedAxis].negate();
+    }
+
+    const matrix = new THREE.Matrix4();
+    matrix.makeBasis(axisMap.X, axisMap.Y, axisMap.Z);
+    return matrix;
+  }
+
+  rebuildImportedObjects() {
+    const orientationMatrix = this.computeOrientationMatrix(this.importOrientation);
+    if (!orientationMatrix) {
+      return "invalid";
+    }
+    this.importOrientationMatrix = orientationMatrix;
+
+    this.importGroup.clear();
+    this.importBounds = null;
+
+    if (!this.importEntries.length) {
+      this.requestFrame();
+      return "empty";
+    }
+
+    this.importEntries.forEach((entry) => {
+      if (!entry?.original) return;
+      const oriented = entry.original.clone(true);
+      oriented.applyMatrix4(this.importOrientationMatrix);
+      oriented.updateMatrixWorld(true);
+      entry.oriented = oriented;
+      this.importGroup.add(oriented);
+
+      const bounds = new THREE.Box3().setFromObject(oriented);
+      if (!bounds.isEmpty()) {
+        this.importBounds = this.importBounds ? this.importBounds.union(bounds) : bounds.clone();
       }
     });
 
-    this.importGroup.add(root);
-    const bounds = new THREE.Box3().setFromObject(root);
-    if (!bounds.isEmpty()) {
-      this.importBounds = this.importBounds ? this.importBounds.union(bounds) : bounds.clone();
+    if (this.importBounds) {
       this.reframeToCombinedBounds();
     }
+    this.requestFrame();
+    return "updated";
+  }
+
+  setImportOrientation(options, { force = false } = {}) {
+    const normalized = this.normalizeOrientation(options);
+    if (!normalized) {
+      return "invalid";
+    }
+    const previousOrientation = { ...(this.importOrientation || { forward: "+Y", up: "+Z" }) };
+    const same =
+      normalized.forward === this.importOrientation.forward &&
+      normalized.up === this.importOrientation.up;
+    if (same && !force) {
+      return "unchanged";
+    }
+    if (!same) {
+      this.importOrientation = normalized;
+    }
+    const rebuildResult = this.rebuildImportedObjects();
+    if (rebuildResult === "invalid") {
+      if (!same) {
+        this.importOrientation = previousOrientation;
+      }
+      return "invalid";
+    }
+    if (!same) {
+      return rebuildResult === "empty" ? "no-import" : "updated";
+    }
+    if (rebuildResult === "empty") {
+      return "no-import";
+    }
+    return "reapplied";
+  }
+
+  addImportedObject(object, orientationOptions = null) {
+    if (!object) return;
+    const normalized = orientationOptions ? this.normalizeOrientation(orientationOptions) : null;
+    if (normalized) {
+      this.importOrientation = normalized;
+    }
+    object.updateMatrixWorld(true);
+    this.importEntries.push({ original: object, oriented: null });
+    this.rebuildImportedObjects();
   }
 
   rebuildGridLines(minX, maxX, minZ, maxZ, baseY) {
@@ -614,7 +756,7 @@ export class SceneManager {
       if (value < eastMin - 1e-6 || value > eastMax + 1e-6) continue;
       const worldX = toWorldX(value);
       const formatted = formatValue(value, eastStep);
-      const sprite = this.createTextSprite(`E ${value >= 0 ? "+" : ""}${formatted}`);
+      const sprite = this.createTextSprite(`${value >= 0 ? "+" : ""}${formatted}`);
       sprite.scale.multiplyScalar(labelScale);
       sprite.position.set(worldX, baseY, labelFrontZ);
       this.gridLabels.add(sprite);
@@ -628,7 +770,7 @@ export class SceneManager {
       if (value < northMin - 1e-6 || value > northMax + 1e-6) continue;
       const worldZ = toWorldZ(value);
       const formatted = formatValue(value, northStep);
-      const sprite = this.createTextSprite(`N ${value >= 0 ? "+" : ""}${formatted}`);
+      const sprite = this.createTextSprite(`${value >= 0 ? "+" : ""}${formatted}`);
       sprite.scale.multiplyScalar(labelScale);
       sprite.position.set(labelBackX, baseY, worldZ);
       this.gridLabels.add(sprite);

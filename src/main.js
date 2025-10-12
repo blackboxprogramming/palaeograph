@@ -18,6 +18,9 @@ const dom = {
   objInput: document.getElementById("obj-input"),
   mtlInput: document.getElementById("mtl-input"),
   textureInput: document.getElementById("texture-input"),
+  objForwardAxis: document.getElementById("obj-forward-axis"),
+  objUpAxis: document.getElementById("obj-up-axis"),
+  reorientObjButton: document.getElementById("reorient-obj"),
   importObjButton: document.getElementById("import-obj"),
   dropzone: document.getElementById("dropzone"),
   status: document.getElementById("load-status"),
@@ -138,16 +141,27 @@ const state = {
     backgroundColor: "#787878",
     gridColor: "#b4ccff",
     gridSpacing: 1,
-    pointScale: 0.1,
+    pointScale: 1,
     pointScaleMin: 0,
     pointScaleMax: 1,
-    labelScale: 0.1,
+    labelScale: 1,
     labelScaleMin: 0,
     labelScaleMax: 1
   },
   cameraMode: "perspective",
-  cameraView: "free"
+  cameraView: "free",
+  objImport: {
+    forwardAxis: "+Y",
+    upAxis: "+Z"
+  }
 };
+
+if (dom.objForwardAxis) {
+  dom.objForwardAxis.value = state.objImport.forwardAxis;
+}
+if (dom.objUpAxis) {
+  dom.objUpAxis.value = state.objImport.upAxis;
+}
 
 function setStatus(message) {
   if (!dom.status) return;
@@ -167,10 +181,10 @@ function resetUI() {
   state.mapping.layerColumn = "";
   state.mapping.visibleLayers = null;
   state.mapping.pointScaleMin = 0;
-  state.mapping.pointScaleMax = 3;
+  state.mapping.pointScaleMax = 1;
   state.mapping.pointScale = 1;
   state.mapping.labelScaleMin = 0;
-  state.mapping.labelScaleMax = 2;
+  state.mapping.labelScaleMax = 1;
   state.mapping.labelScale = 1;
   populateSelect(dom.xSelect, []);
   populateSelect(dom.ySelect, []);
@@ -300,10 +314,10 @@ function handleFileList(fileList) {
       state.mapping.layerStyles = createDefaultCategoryStyles();
       state.mapping.colorMode = "category";
       if (dom.colorMode) dom.colorMode.value = state.mapping.colorMode;
-      state.mapping.pointScale = 0.1;
+      state.mapping.pointScale = 1;
       state.mapping.pointScaleMin = 0;
       state.mapping.pointScaleMax = 1;
-      state.mapping.labelScale = 0.1;
+      state.mapping.labelScale = 1;
       state.mapping.labelScaleMin = 0;
       state.mapping.labelScaleMax = 1;
       syncPointScaleControls();
@@ -927,16 +941,12 @@ async function importObj() {
         child.material.side = THREE.DoubleSide;
         child.material.needsUpdate = true;
       }
-      if (child.position) {
-        child.position.set(child.position.x, child.position.z, -child.position.y);
-      }
-      if (child.rotation) {
-        child.rotation.set(child.rotation.x, child.rotation.z, -child.rotation.y);
-      }
     });
 
-    scene.addImportedObject(object);
-    scene.requestFrame();
+    scene.addImportedObject(object, state.objImport);
+    if (state.dataset) {
+      renderScene();
+    }
     setStatus(`Imported OBJ “${objFile.name}”.`);
   } catch (error) {
     console.error(error);
@@ -1042,6 +1052,75 @@ if (dom.flipElevation) {
   dom.flipElevation.addEventListener("change", () => {
     state.mapping.flipElevation = dom.flipElevation.checked;
     renderScene();
+  });
+}
+
+const handleImportOrientationChange = (force = false) => {
+  const result = scene.setImportOrientation(state.objImport, { force });
+  if ((result === "updated" || result === "reapplied") && state.dataset) {
+    renderScene();
+  }
+  return result;
+};
+
+if (dom.objForwardAxis) {
+  dom.objForwardAxis.addEventListener("change", () => {
+    const previous = state.objImport.forwardAxis;
+    state.objImport.forwardAxis = dom.objForwardAxis.value;
+    const result = handleImportOrientationChange();
+    if (result === "invalid") {
+      state.objImport.forwardAxis = previous;
+      dom.objForwardAxis.value = previous;
+      setStatus("Forward and up axes must be perpendicular.");
+      return;
+    }
+    if (result === "no-import") {
+      setStatus("Import an OBJ file before changing orientation.");
+    } else if (result === "updated") {
+      setStatus(`Forward axis set to ${state.objImport.forwardAxis}, up axis ${state.objImport.upAxis}.`);
+    } else if (result === "reapplied") {
+      setStatus("Reapplied OBJ orientation.");
+    }
+  });
+}
+
+if (dom.objUpAxis) {
+  dom.objUpAxis.addEventListener("change", () => {
+    const previous = state.objImport.upAxis;
+    state.objImport.upAxis = dom.objUpAxis.value;
+    const result = handleImportOrientationChange();
+    if (result === "invalid") {
+      state.objImport.upAxis = previous;
+      dom.objUpAxis.value = previous;
+      setStatus("Forward and up axes must be perpendicular.");
+      return;
+    }
+    if (result === "no-import") {
+      setStatus("Import an OBJ file before changing orientation.");
+    } else if (result === "updated") {
+      setStatus(`Forward axis set to ${state.objImport.forwardAxis}, up axis ${state.objImport.upAxis}.`);
+    } else if (result === "reapplied") {
+      setStatus("Reapplied OBJ orientation.");
+    }
+  });
+}
+
+if (dom.reorientObjButton) {
+  dom.reorientObjButton.addEventListener("click", () => {
+    const result = handleImportOrientationChange(true);
+    if (result === "invalid") {
+      setStatus("Forward and up axes must be perpendicular.");
+      return;
+    }
+    if (result === "no-import") {
+      setStatus("Import an OBJ file before reorienting.");
+      return;
+    }
+    if (result === "reapplied") {
+      setStatus("Reapplied OBJ orientation.");
+    } else if (result === "updated") {
+      setStatus("Updated OBJ orientation.");
+    }
   });
 }
 

@@ -52,6 +52,31 @@
               <span class="field-label">Textures (optional)</span>
               <input id="texture-input" type="file" accept="image/*" multiple />
             </label>
+            <div class="field-pair">
+              <label class="field">
+                <span class="field-label">Forward axis</span>
+                <select id="obj-forward-axis">
+                  <option value="+X">+X</option>
+                  <option value="-X">-X</option>
+                  <option value="+Y" selected>+Y</option>
+                  <option value="-Y">-Y</option>
+                  <option value="+Z">+Z</option>
+                  <option value="-Z">-Z</option>
+                </select>
+              </label>
+              <label class="field">
+                <span class="field-label">Up axis</span>
+                <select id="obj-up-axis">
+                  <option value="+X">+X</option>
+                  <option value="-X">-X</option>
+                  <option value="+Y">+Y</option>
+                  <option value="-Y">-Y</option>
+                  <option value="+Z" selected>+Z</option>
+                  <option value="-Z">-Z</option>
+                </select>
+              </label>
+            </div>
+            <button id="reorient-obj" class="secondary-button" type="button">Reorient OBJ</button>
             <button id="import-obj" class="primary-button" type="button">Import OBJ</button>
           </section>
 
@@ -136,7 +161,7 @@
             <h2>Appearance</h2>
             <label class="field">
               <span class="field-label">Point scale</span>
-              <input id="point-scale" type="range" min="0" max="3" step="0.01" value="1" />
+              <input id="point-scale" type="range" min="0" max="1" step="0.01" value="1" />
             </label>
             <div class="range-settings">
               <label>
@@ -145,12 +170,12 @@
               </label>
               <label>
                 <span>Max</span>
-                <input id="point-scale-max" type="number" step="0.01" value="3" />
+                <input id="point-scale-max" type="number" step="0.01" value="1" />
               </label>
             </div>
             <label class="field">
               <span class="field-label">Label size</span>
-              <input id="label-scale" type="range" min="0" max="2" step="0.01" value="1" />
+              <input id="label-scale" type="range" min="0" max="1" step="0.01" value="1" />
             </label>
             <div class="range-settings">
               <label>
@@ -159,7 +184,7 @@
               </label>
               <label>
                 <span>Max</span>
-                <input id="label-scale-max" type="number" step="0.01" value="2" />
+                <input id="label-scale-max" type="number" step="0.01" value="1" />
               </label>
             </div>
             <label class="field">
