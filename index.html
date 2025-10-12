@@ -31,15 +31,49 @@
       <div class="tab-panels">
         <section id="io-tab" class="tab-panel active" role="tabpanel">
           <section class="panel-section">
+            <h2>Data import</h2>
             <label class="field">
               <span class="field-label">CSV file</span>
               <input id="csv-input" type="file" accept=".csv,text/csv" />
             </label>
             <div id="dropzone" class="dropzone">Drop CSV file here</div>
             <output id="load-status" class="status"></output>
+            <div class="axis-row">
+              <div class="axis-block">
+                <label class="field">
+                  <span class="field-label">East (X)</span>
+                  <select id="x-column"></select>
+                </label>
+                <label class="toggle axis-toggle">
+                  <input type="checkbox" id="flip-east" />
+                  <span>Flip East</span>
+                </label>
+              </div>
+              <div class="axis-block">
+                <label class="field">
+                  <span class="field-label">North (Y)</span>
+                  <select id="y-column"></select>
+                </label>
+                <label class="toggle axis-toggle">
+                  <input type="checkbox" id="flip-north" />
+                  <span>Flip North</span>
+                </label>
+              </div>
+              <div class="axis-block">
+                <label class="field">
+                  <span class="field-label">Elevation (Z)</span>
+                  <select id="z-column"></select>
+                </label>
+                <label class="toggle axis-toggle">
+                  <input type="checkbox" id="flip-elevation" />
+                  <span>Flip Elevation</span>
+                </label>
+              </div>
+            </div>
           </section>
 
           <section class="panel-section">
+            <h2>Mesh import</h2>
             <label class="field">
               <span class="field-label">OBJ file</span>
               <input id="obj-input" type="file" accept=".obj" />
@@ -89,40 +123,6 @@
         </section>
 
         <section id="view-tab" class="tab-panel" role="tabpanel" hidden>
-          <section class="panel-section">
-            <h2>Axis Mapping (East/North/Up)</h2>
-            <div class="axis-control">
-              <label class="field">
-                <span class="field-label">East (X)</span>
-                <select id="x-column"></select>
-              </label>
-              <label class="toggle">
-                <input type="checkbox" id="flip-east" />
-                <span>Flip East</span>
-              </label>
-            </div>
-            <div class="axis-control">
-              <label class="field">
-                <span class="field-label">North (Y)</span>
-                <select id="y-column"></select>
-              </label>
-              <label class="toggle">
-                <input type="checkbox" id="flip-north" />
-                <span>Flip North</span>
-              </label>
-            </div>
-            <div class="axis-control">
-              <label class="field">
-                <span class="field-label">Elevation (Z)</span>
-                <select id="z-column"></select>
-              </label>
-              <label class="toggle">
-                <input type="checkbox" id="flip-elevation" />
-                <span>Flip Elevation</span>
-              </label>
-            </div>
-          </section>
-
           <section class="panel-section">
             <h2>Color Styling</h2>
             <label class="field">
