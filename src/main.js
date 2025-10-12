@@ -968,10 +968,28 @@ async function importObj() {
 
   const manager = new THREE.LoadingManager();
   manager.setURLModifier((url) => {
-    if (!url || url.startsWith("blob:")) return url;
+    if (!url) return url;
+
+    const lookup = (candidate) => {
+      if (!candidate) return null;
+      const decoded = decodeURIComponent(candidate).toLowerCase();
+      return urlMap.get(decoded) || null;
+    };
+
+    try {
+      // Handle already-resolved URLs such as blob: URIs that include the file name.
+      const parsed = new URL(url, window.location.href);
+      const pathname = parsed.pathname?.split("/").pop();
+      const mapped = lookup(pathname);
+      if (mapped) return mapped;
+    } catch (_) {
+      // Fall back to string heuristics for non-URL inputs.
+    }
+
     const normalized = url.replace(/^\.\//, "");
-    const base = normalized.split(/[\\/]/).pop()?.toLowerCase() ?? normalized.toLowerCase();
-    return urlMap.get(base) || url;
+    const parts = normalized.split(/[\\/]/);
+    const mapped = lookup(parts.pop() ?? normalized);
+    return mapped || url;
   });
 
   const objLoader = new OBJLoader(manager);
