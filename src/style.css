@@ -392,7 +392,7 @@ input[type="color"] {
 
 .site-footer {
   position: fixed;
-  right: 2px;
+  right: 14px;
   bottom: 2px;
   font-size: 0.585rem;
   line-height: 1.1;
@@ -444,6 +444,10 @@ input[type="color"] {
   text-transform: uppercase;
   cursor: pointer;
   transition: background 0.15s ease, border-color 0.15s ease;
+}
+
+.camera-button[data-camera-view="free"] {
+  flex-basis: 100%;
 }
 
 .camera-button.active {

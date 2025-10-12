@@ -2,6 +2,12 @@
 
 Paleograph is a browser-based 3D viewer built for archaeologists who need to explore excavation datasets without leaving the trench. It accepts CSV exports that contain stratigraphic layers, find categories and spatial coordinates, then renders each find as an interactive object in a Three.js scene. The interface runs entirely on a static host, so all analysis stays on the workstation that serves the files.
 
+## Screenshots
+
+![Dataset overview with imported mesh](https://raw.githubusercontent.com/DFin/palaeograph/main/assets/screenshot-1.png)
+
+![Layer filtering and camera controls](https://raw.githubusercontent.com/DFin/palaeograph/main/assets/screenshot-2.png)
+
 ## Use Cases
 
 - Rapid inspection of context sheets or trench notebooks exported as CSV.
@@ -15,7 +21,7 @@ Paleograph is a browser-based 3D viewer built for archaeologists who need to exp
 - **Axis mapping** for East, North and Elevation columns, honouring geospatial orientations (no coordinate normalisation).
 - **Colour modes:** toggle between category-based styling and layer-based styling, each with editable palettes and geometry.
 - **Stratigraphy filters** to show/hide layers without resetting the camera.
-- **Camera presets** (top, east, north, free) plus orthographic/perspective switchers that preserve your chosen viewpoint.
+- **Camera presets** (top, front, side, free) plus orthographic/perspective switchers that preserve your chosen viewpoint.
 - **Scalable visuals:** point and label size sliders with adjustable ranges (always 100 increments between min/max).
 - **Meter-based ground grid** and bounding-box labels that track the visible dataset.
 
