@@ -37,8 +37,8 @@ Paleograph is a browser-based 3D viewer built for archaeologists who need to exp
 
 1. Access the application by doing any of the this: 
    - Go to  [paleograph.noelith.dev](https://paleograph.noelith.dev) 
-   - Open `index.html` in a modern browser. 
-   -  Run it on your own server. See **Local Server Deployment** below
+   - Download [latest release](https://github.com/DFin/palaeograph/releases), unpack and open `index.html` in a modern browser. 
+   -  Run it on your own server. Details: **Local Server Deployment** below
 
 2. Drop a CSV file onto the interface.
 
