@@ -394,7 +394,7 @@ input[type="color"] {
   position: fixed;
   right: 2px;
   bottom: 2px;
-  font-size: 0.45rem;
+  font-size: 0.585rem;
   line-height: 1.1;
   color: rgba(255, 255, 255, 0.96);
   -webkit-text-stroke: 0.25px rgba(0, 0, 0, 0.75);
