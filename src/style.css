@@ -390,6 +390,29 @@ input[type="color"] {
   width: 240px;
 }
 
+.site-footer {
+  position: fixed;
+  right: 2px;
+  bottom: 2px;
+  font-size: 0.45rem;
+  line-height: 1.1;
+  color: rgba(255, 255, 255, 0.96);
+  -webkit-text-stroke: 0.25px rgba(0, 0, 0, 0.75);
+  text-shadow: 0 0 3px rgba(0, 0, 0, 0.8);
+  white-space: nowrap;
+  letter-spacing: 0.08em;
+}
+
+.site-footer a {
+  color: inherit;
+  text-decoration: none;
+}
+
+.site-footer a:hover,
+.site-footer a:focus {
+  text-decoration: underline;
+}
+
 .camera-section {
   display: grid;
   gap: 0.5rem;
