@@ -20,7 +20,6 @@ const dom = {
   textureInput: document.getElementById("texture-input"),
   objForwardAxis: document.getElementById("obj-forward-axis"),
   objUpAxis: document.getElementById("obj-up-axis"),
-  reorientObjButton: document.getElementById("reorient-obj"),
   importObjButton: document.getElementById("import-obj"),
   dropzone: document.getElementById("dropzone"),
   status: document.getElementById("load-status"),
@@ -61,6 +60,64 @@ function createDefaultCategoryStyles() {
 const scene = new SceneManager();
 
 const clamp = (value, min, max) => Math.min(Math.max(value, min), max);
+
+const axisVectors = {
+  X: new THREE.Vector3(1, 0, 0),
+  Y: new THREE.Vector3(0, 1, 0),
+  Z: new THREE.Vector3(0, 0, 1)
+};
+
+function parseAxisOption(value, fallbackAxis = "Y", fallbackSign = 1) {
+  const fallback = {
+    axis: fallbackAxis,
+    sign: fallbackSign >= 0 ? 1 : -1
+  };
+  if (typeof value !== "string") return fallback;
+  const trimmed = value.trim().toUpperCase();
+  if (!trimmed) return fallback;
+  let sign = 1;
+  let axis = trimmed;
+  if (trimmed.startsWith("-")) {
+    sign = -1;
+    axis = trimmed.slice(1);
+  } else if (trimmed.startsWith("+")) {
+    axis = trimmed.slice(1);
+  }
+  if (!axis || !"XYZ".includes(axis)) {
+    return fallback;
+  }
+  return { axis, sign };
+}
+
+function computeOrientationQuaternion(forwardSelection, upSelection) {
+  const forwardInfo = parseAxisOption(forwardSelection, "Y", 1);
+  const upInfo = parseAxisOption(upSelection, "Z", 1);
+  if (forwardInfo.axis === upInfo.axis) {
+    return null;
+  }
+
+  const localForward = axisVectors[forwardInfo.axis].clone().multiplyScalar(forwardInfo.sign);
+  const localUp = axisVectors[upInfo.axis].clone().multiplyScalar(upInfo.sign);
+
+  if (Math.abs(localForward.dot(localUp)) > 0.999) {
+    return null;
+  }
+
+  const targetForward = new THREE.Vector3(0, 0, -1);
+  const targetUp = new THREE.Vector3(0, 1, 0);
+
+  const alignForward = new THREE.Quaternion().setFromUnitVectors(localForward.clone().normalize(), targetForward);
+  const rotatedUp = localUp.clone().normalize().applyQuaternion(alignForward);
+
+  const axis = targetForward;
+  const cross = new THREE.Vector3().copy(rotatedUp).cross(targetUp);
+  const dot = THREE.MathUtils.clamp(rotatedUp.dot(targetUp), -1, 1);
+  const angle = Math.acos(dot);
+  const sign = cross.dot(axis) < 0 ? -1 : 1;
+  const alignUp = new THREE.Quaternion().setFromAxisAngle(axis, angle * sign);
+
+  return alignUp.multiply(alignForward).normalize();
+}
 
 function syncPointScaleControls() {
   let min = Number(state.mapping.pointScaleMin);
@@ -931,6 +988,15 @@ async function importObj() {
       }
     }
 
+    const orientationQuat = computeOrientationQuaternion(
+      state.objImport.forwardAxis,
+      state.objImport.upAxis
+    );
+    if (!orientationQuat) {
+      setStatus("Forward and up axes must be perpendicular.");
+      return;
+    }
+
     const object = await objLoader.loadAsync(objUrl);
     object.traverse((child) => {
       if (child.isMesh) {
@@ -943,7 +1009,11 @@ async function importObj() {
       }
     });
 
-    scene.addImportedObject(object, state.objImport);
+    object.applyQuaternion(orientationQuat);
+    object.updateMatrixWorld(true);
+
+    scene.clearImportedObjects();
+    scene.addImportedObject(object);
     if (state.dataset) {
       renderScene();
     }
@@ -953,9 +1023,6 @@ async function importObj() {
     setStatus(`Failed to import OBJ: ${error.message || error}`);
   } finally {
     cleanupUrls.forEach((url) => URL.revokeObjectURL(url));
-    if (dom.objInput) dom.objInput.value = "";
-    if (dom.mtlInput) dom.mtlInput.value = "";
-    if (dom.textureInput) dom.textureInput.value = "";
   }
 }
 
@@ -1055,72 +1122,17 @@ if (dom.flipElevation) {
   });
 }
 
-const handleImportOrientationChange = (force = false) => {
-  const result = scene.setImportOrientation(state.objImport, { force });
-  if ((result === "updated" || result === "reapplied") && state.dataset) {
-    renderScene();
-  }
-  return result;
-};
-
 if (dom.objForwardAxis) {
   dom.objForwardAxis.addEventListener("change", () => {
-    const previous = state.objImport.forwardAxis;
     state.objImport.forwardAxis = dom.objForwardAxis.value;
-    const result = handleImportOrientationChange();
-    if (result === "invalid") {
-      state.objImport.forwardAxis = previous;
-      dom.objForwardAxis.value = previous;
-      setStatus("Forward and up axes must be perpendicular.");
-      return;
-    }
-    if (result === "no-import") {
-      setStatus("Import an OBJ file before changing orientation.");
-    } else if (result === "updated") {
-      setStatus(`Forward axis set to ${state.objImport.forwardAxis}, up axis ${state.objImport.upAxis}.`);
-    } else if (result === "reapplied") {
-      setStatus("Reapplied OBJ orientation.");
-    }
+    setStatus("Change axes and click Import OBJ to apply the new orientation.");
   });
 }
 
 if (dom.objUpAxis) {
   dom.objUpAxis.addEventListener("change", () => {
-    const previous = state.objImport.upAxis;
     state.objImport.upAxis = dom.objUpAxis.value;
-    const result = handleImportOrientationChange();
-    if (result === "invalid") {
-      state.objImport.upAxis = previous;
-      dom.objUpAxis.value = previous;
-      setStatus("Forward and up axes must be perpendicular.");
-      return;
-    }
-    if (result === "no-import") {
-      setStatus("Import an OBJ file before changing orientation.");
-    } else if (result === "updated") {
-      setStatus(`Forward axis set to ${state.objImport.forwardAxis}, up axis ${state.objImport.upAxis}.`);
-    } else if (result === "reapplied") {
-      setStatus("Reapplied OBJ orientation.");
-    }
-  });
-}
-
-if (dom.reorientObjButton) {
-  dom.reorientObjButton.addEventListener("click", () => {
-    const result = handleImportOrientationChange(true);
-    if (result === "invalid") {
-      setStatus("Forward and up axes must be perpendicular.");
-      return;
-    }
-    if (result === "no-import") {
-      setStatus("Import an OBJ file before reorienting.");
-      return;
-    }
-    if (result === "reapplied") {
-      setStatus("Reapplied OBJ orientation.");
-    } else if (result === "updated") {
-      setStatus("Updated OBJ orientation.");
-    }
+    setStatus("Change axes and click Import OBJ to apply the new orientation.");
   });
 }
 
