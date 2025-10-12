@@ -36,9 +36,8 @@ Paleograph is a browser-based 3D viewer built for archaeologists who need to exp
 ## Usage
 
 1. Access the application by doing any of the this: 
-   - Go to  [paleograph.noelith.dev](https://paleograph.noelith.dev) 
-   - Download [latest release](https://github.com/DFin/palaeograph/releases), unpack and open `index.html` in a modern browser. 
-   -  Run it on your own server. Details: **Local Server Deployment** below
+   - Go to  [paleograph.noelith.dev](https://paleograph.noelith.dev) using a modern browser (*Chrome recommended*)
+   - Download the [latest release](https://github.com/DFin/palaeograph/releases) and run it on your own http server (*Details below*)
 
 2. Drop a CSV file onto the interface.
 
@@ -68,23 +67,51 @@ Also feel free to do pull requests. Since I dont work in archeaology anymore mai
 For any questions contact d.finsterwalder ( at ) gmail.com
 
 
-# Local Server Deployment
+## Local Usage 
 
-Because Paleograph is a static application, the simplest way to run it locally is to start a small HTTP server in this directory:
+### Is this fully local? Why can't I just open index.html?
 
-```bash
-python3 -m http.server 5173
-```
+The whole application runs local in your webbrowser. Nothing is ever uploaded or otherwise send to the webserver. Despite this you can't just open the `index.html` file and still need a server to run it for the reasons below.
 
-Then open `http://localhost:5173/` in your browser. No build step is required; everything is bundled in `index.html`, `src/main.js`, and linked assets.
+### Why a http server is required 
 
-## Recommended Tooling
+Modern browsers sandbox files loaded via the `file://` scheme. ES module scripts, import maps and cross-file requests are blocked in that mode, so opening `index.html` directly from Finder/Explorer results in an empty page. Serving the folder over HTTP keeps everything on your machine but satisfies those security checks.
 
-While not mandatory, using a static server gives you:
+### Quick-start (Python)
 
-- Correct handling of local CSV file paths in the browser sandbox.
-- Easy reloads when editing the UI or scene logic.
-- Optional HTTPS if you proxy through `mkcert`, nginx, or Caddy for field tablets.
+1. Download a [release](https://github.com/DFin/palaeograph/releases) or if you are into git clone the repositary.
+
+2. From the project root, start the built-in server in your terminal / command line:
+
+   ```bash
+   python3 -m http.server 5173
+   ```
+
+3. Visit `http://localhost:5173/` in your browser. 
+
+4. To stop the server in your Terminal use `Ctrl+C`.
+
+### Alternative one-line servers
+
+Pick whichever toolchain you already have installed:
+
+- Node.js: `npx http-server . -p 5173`
+- Node.js: `npx serve . --listen 5173`
+- Bun: `bunx serve --port 5173`
+- Rust: `basic-http-server . 5173` (install once with `cargo install basic-http-server`)
+
+All of these commands run entirely on the local workstation; nothing is uploaded anywhere.
+
+### Optional niceties
+
+- Tools like `vite preview` or `live-server` add live reload while you edit.
+- Wrap the static server behind `mkcert`, nginx, or Caddy if you need a HTTPS server so tablets on the site can access the server running on your laptop.
+- To share across a local network, expose the port and share the LAN URL (example: `http://192.168.1.50:5173/`).
+
+### Completly stuck? 
+
+If you can't get it to work and are desperate for help feel free to reach out to me:
+d.finsterwalder ( at ) gmail.com
 
 ## Directory Quick Reference
 
@@ -94,5 +121,4 @@ While not mandatory, using a static server gives you:
 | `src/main.js` | CSV parsing, UI state management, colour logic, camera controls. |
 | `src/sceneManager.js` | Three.js scene setup, geometry generation, grid/label rendering. |
 | `src/style.css` | Overlay layout, sliders, buttons and typography. |
-
 
