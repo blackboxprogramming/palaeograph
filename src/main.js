@@ -860,7 +860,7 @@ function exportPly({ visibleOnly }) {
   const url = URL.createObjectURL(blob);
   const suffix = visibleOnly ? "visible" : "all";
   const timestamp = new Date().toISOString().replace(/[:.]/g, "-");
-  const filename = `lithograph-${suffix}-${timestamp}.ply`;
+  const filename = `paleograph-${suffix}-${timestamp}.ply`;
 
   const link = document.createElement("a");
   link.href = url;

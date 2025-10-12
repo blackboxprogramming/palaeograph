@@ -1,6 +1,6 @@
-# Lithograph – Field Data Visualisation
+# Paleograph – Field Data Visualisation
 
-Lithograph is a browser-based 3D viewer built for archaeologists who need to explore excavation datasets without leaving the trench. It accepts CSV exports that contain stratigraphic layers, find categories and spatial coordinates, then renders each find as an interactive object in a Three.js scene. The interface runs entirely on a static host, so all analysis stays on the workstation that serves the files.
+Paleograph is a browser-based 3D viewer built for archaeologists who need to explore excavation datasets without leaving the trench. It accepts CSV exports that contain stratigraphic layers, find categories and spatial coordinates, then renders each find as an interactive object in a Three.js scene. The interface runs entirely on a static host, so all analysis stays on the workstation that serves the files.
 
 ## Use Cases
 
@@ -39,7 +39,7 @@ Lithograph is a browser-based 3D viewer built for archaeologists who need to exp
 
 ## Local Deployment
 
-Because Lithograph is a static application, the simplest way to run it locally is to start a small HTTP server in this directory:
+Because Paleograph is a static application, the simplest way to run it locally is to start a small HTTP server in this directory:
 
 ```bash
 python3 -m http.server 5173
@@ -69,7 +69,7 @@ While not mandatory, using a static server gives you:
 - Axis orientation matches customary archaeological mapping: East → X, North → Y, Elevation → Z (Up). North is rendered along negative Z to respect right-handed camera space.
 - Layer visibility toggles only affect draw calls; camera and colour settings persist so you can flip between horizons quickly.
 - Switching from preset views back to **Free** unlocks the current vantage without snapping to a new position.
-- Data never leaves the browser, so you can run Lithograph on an offline laptop or field server without exposing sensitive site coordinates.
+- Data never leaves the browser, so you can run Paleograph on an offline laptop or field server without exposing sensitive site coordinates.
 
 ---
 
