@@ -8,7 +8,7 @@ const SPREAD = 60;
 export class SceneManager {
   constructor() {
     this.scene = new THREE.Scene();
-    this.scene.background = new THREE.Color(0x05080f);
+    this.scene.background = new THREE.Color(0x787878);
 
     this.renderer = new THREE.WebGLRenderer({ antialias: true });
     this.renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
@@ -18,14 +18,14 @@ export class SceneManager {
     this.sceneCenter = new THREE.Vector3(0, 0, 0);
     this.sceneRadius = SPREAD / 2;
     this.pointBaseScale = 0.9;
-    this.pointScaleFactor = 1;
-    this.labelScaleFactor = 1;
+    this.pointScaleFactor = 0.1;
+    this.labelScaleFactor = 0.1;
     this.lastBounds = null;
     this.lastRawExtents = null;
     this.lastFlipOptions = { flipEast: false, flipNorth: false, flipElevation: false };
     this.cameraInitialized = false;
 
-    this.backgroundColor = new THREE.Color(0x05080f);
+    this.backgroundColor = new THREE.Color(0x787878);
     this.scene.background = this.backgroundColor.clone();
     this.gridSpacing = 1;
     this.gridColor = new THREE.Color(0xb4ccff);
@@ -400,8 +400,37 @@ export class SceneManager {
   }
 
   addImportedObject(object) {
-    this.importGroup.add(object);
-    const bounds = new THREE.Box3().setFromObject(object);
+    const root = object.clone(true);
+    root.traverse((child) => {
+      if (child.isMesh) {
+        const matrix = child.matrix;
+        const position = new THREE.Vector3();
+        const quaternion = new THREE.Quaternion();
+        const scale = new THREE.Vector3();
+        matrix.decompose(position, quaternion, scale);
+
+        const flip = new THREE.Matrix4()
+          .makeRotationZ(-Math.PI / 2)
+          .multiply(new THREE.Matrix4().makeScale(1, 1, -1));
+
+        const transformed = new THREE.Matrix4()
+          .compose(position, quaternion, scale)
+          .premultiply(flip);
+
+        const newPosition = new THREE.Vector3();
+        const newQuaternion = new THREE.Quaternion();
+        const newScale = new THREE.Vector3();
+        transformed.decompose(newPosition, newQuaternion, newScale);
+
+        child.position.copy(newPosition);
+        child.quaternion.copy(newQuaternion);
+        child.scale.copy(newScale);
+        child.updateMatrix();
+      }
+    });
+
+    this.importGroup.add(root);
+    const bounds = new THREE.Box3().setFromObject(root);
     if (!bounds.isEmpty()) {
       this.importBounds = this.importBounds ? this.importBounds.union(bounds) : bounds.clone();
       this.reframeToCombinedBounds();

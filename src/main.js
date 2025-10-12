@@ -135,15 +135,15 @@ const state = {
     flipNorth: false,
     flipElevation: false,
     colorMode: "category",
-    backgroundColor: "#05080f",
+    backgroundColor: "#787878",
     gridColor: "#b4ccff",
     gridSpacing: 1,
-    pointScale: 1,
+    pointScale: 0.1,
     pointScaleMin: 0,
-    pointScaleMax: 3,
-    labelScale: 1,
+    pointScaleMax: 1,
+    labelScale: 0.1,
     labelScaleMin: 0,
-    labelScaleMax: 2
+    labelScaleMax: 1
   },
   cameraMode: "perspective",
   cameraView: "free"
@@ -300,12 +300,12 @@ function handleFileList(fileList) {
       state.mapping.layerStyles = createDefaultCategoryStyles();
       state.mapping.colorMode = "category";
       if (dom.colorMode) dom.colorMode.value = state.mapping.colorMode;
-      state.mapping.pointScale = 1;
+      state.mapping.pointScale = 0.1;
       state.mapping.pointScaleMin = 0;
-      state.mapping.pointScaleMax = 3;
-      state.mapping.labelScale = 1;
+      state.mapping.pointScaleMax = 1;
+      state.mapping.labelScale = 0.1;
       state.mapping.labelScaleMin = 0;
-      state.mapping.labelScaleMax = 2;
+      state.mapping.labelScaleMax = 1;
       syncPointScaleControls();
       syncLabelScaleControls();
       scene.requestFrame();
@@ -920,8 +920,18 @@ async function importObj() {
     const object = await objLoader.loadAsync(objUrl);
     object.traverse((child) => {
       if (child.isMesh) {
+        const existing = child.material;
+        const map = existing?.map || null;
+        const color = existing?.color || new THREE.Color(0xffffff);
+        child.material = new THREE.MeshBasicMaterial({ map, color });
         child.material.side = THREE.DoubleSide;
         child.material.needsUpdate = true;
+      }
+      if (child.position) {
+        child.position.set(child.position.x, child.position.z, -child.position.y);
+      }
+      if (child.rotation) {
+        child.rotation.set(child.rotation.x, child.rotation.z, -child.rotation.y);
       }
     });
 
