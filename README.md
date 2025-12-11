@@ -122,3 +122,31 @@ d.finsterwalder ( at ) gmail.com
 | `src/sceneManager.js` | Three.js scene setup, geometry generation, grid/label rendering. |
 | `src/style.css` | Overlay layout, sliders, buttons and typography. |
 
+## Server Deployment
+
+When serving Paleograph from nginx, keep production files under a releases tree:
+
+- `releases/current/` – files served by nginx (e.g. `/srv/server/paleograph/releases/current`).
+- `releases/backups/<timestamp>/` – immutable snapshots per deploy.
+- `releases/.deploy_tmp/` – internal staging folder for the deploy script.
+
+From the repo root run:
+
+```bash
+./deploy.sh
+```
+
+The script runs `npm install`, executes the Vite build, then syncs the output into `releases/current/` and stores a timestamped backup. Point your nginx site block at the `current` directory, for example:
+
+```
+server {
+    server_name paleograph.noelith.dev;
+    root /srv/server/paleograph/releases/current;
+    index index.html;
+    location / {
+        try_files $uri $uri/ /index.html;
+    }
+}
+```
+
+Issue certificates with `certbot --nginx -d paleograph.noelith.dev` (or your domain) after the config is in place.
